@@ -5,6 +5,8 @@ name: JWPLC Edition - Pre-release
 #
 # Trigger: pushing a tag jwplc-editor-v<package.json version> (created by hand:
 # GITHUB_TOKEN cannot create a tag on a commit that adds workflow files).
+# workflow_dispatch (manual, on a branch) builds the same installer and VPP as
+# artifacts only, without the tag check and without publishing a release.
 # Release notes: docs/jwplc/releases/<tag>.md (__EXE_NAME__ is replaced).
 #
 # The installer bundles the JWPLC HMI Designer (tools/jwplc-hmi-designer/poc of
@@ -18,16 +20,17 @@ on:
   push:
     tags:
       - 'jwplc-editor-v*'
+  workflow_dispatch:
 
 env:
   NODE_VERSION: '22.x'
   PLATFORM_REPO: https://github.com/JW-Control/platform-jwplc.git
-  # v2.1.0-alpha.17/JWPLC-Sim/main @ 3f29398 (Designer de alpha.17: TREND, QR, multipágina con subvistas, popups,
-  # menú CARDS, 64 campos e iconos nativos JWPLC_Icons)
-  PLATFORM_DESIGNER_SHA: 3f293987a4c612ecd61aca85d4407babff544777
-  # v2.1.0-alpha.17/Editor-Upstream/main @ 0647a84 (VPP 2.1.0-alpha.17, pantallas 4.3, firma jwcontrol-2026
-  # verificada, mismo árbol que cfb5908).
-  PLATFORM_VPP_SHA: 0647a84c15cb24f024021a0ea9402a9876fed2d2
+  # v2.1.0-alpha.19/JWPLC-Sim/main @ bb9ffa1 (cierre de alpha.19). Designer igual al de alpha.17/18 salvo
+  # designer-qr.js (largo máximo de SSID 32 y clave Wi-Fi 63 en el QR); desktop.html sigue diciendo alpha.17.
+  PLATFORM_DESIGNER_SHA: bb9ffa1f26fec995f37a2704e37d7bb8096d5032
+  # v2.1.0-alpha.19/JWPLC-Sim/main @ bb9ffa1: VPP 2.1.0-alpha.17 sin cambios (mismo árbol que 0647a84,
+  # firma jwcontrol-2026 verificada).
+  PLATFORM_VPP_SHA: bb9ffa1f26fec995f37a2704e37d7bb8096d5032
   # Short download names (the version is in the release title and in SHA256SUMS.txt).
   VPP_NAME: JWPLC-Basic.vpp
   EXE_NAME: OpenPLC-Editor.exe
@@ -102,11 +105,13 @@ jobs:
         shell: bash
         run: |
           VERSION=$(node -p "require('./package.json').version")
-          if [ "$GITHUB_REF_NAME" != "jwplc-editor-v$VERSION" ]; then
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "::notice::Manual build of $VERSION from $GITHUB_REF_NAME (artifacts only, no release)"
+          elif [ "$GITHUB_REF_NAME" != "jwplc-editor-v$VERSION" ]; then
             echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $VERSION"
             exit 1
           fi
-          if [ ! -f "docs/jwplc/releases/$GITHUB_REF_NAME.md" ]; then
+          if [ "$GITHUB_EVENT_NAME" != "workflow_dispatch" ] && [ ! -f "docs/jwplc/releases/$GITHUB_REF_NAME.md" ]; then
             echo "::error::Missing release notes docs/jwplc/releases/$GITHUB_REF_NAME.md"
             exit 1
           fi
@@ -171,6 +176,7 @@ jobs:
           if-no-files-found: error
 
   publish:
+    if: github.event_name == 'push'
     needs: [pack-vpp, build-windows-x64]
     runs-on: ubuntu-latest
     permissions:
