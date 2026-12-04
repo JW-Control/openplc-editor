@@ -1434,5 +1434,6 @@
   "JWPLC Sim was not found. Select its program, or download it from {{url}}": "No se encontró JWPLC Sim. Selecciona su programa o descárgalo de {{url}}",
   "The project has no project.json on disk.": "El proyecto no tiene project.json en el disco.",
   "JWPLC Sim could not be started: {{reason}}": "No se pudo iniciar JWPLC Sim: {{reason}}",
-  "JWPLC Sim": "JWPLC Sim"
+  "JWPLC Sim": "JWPLC Sim",
+  "{{min}}-{{max}}. Also the Modbus TCP Unit ID (TCP answers 0 and 255 too). Takes effect on the next upload.": "{{min}}-{{max}}. También es el Unit ID de Modbus TCP (por TCP responde además a 0 y 255). Se aplica en la próxima carga."
 }

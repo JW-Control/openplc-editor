@@ -9,6 +9,25 @@ modbus_tcp.cpp - Modbus TCP transport (Ethernet / WiFi / ESP ETH)
 #include "modbus_tcp.h"
 #include "modbus_pdu.h"   // process_mbpacket
 
+// JWPLC: Unit ID que atiende el servidor TCP. Con MBTCP_SLAVE definido (el
+// editor lo emite con el Slave ID del servidor) responde a ese id, a 0 y a 255
+// (los que usan los SCADA para un equipo conectado directo por TCP) y siempre
+// a las funciones del editor (0x41-0x4B, que llegan con unit 0). Cualquier
+// otro id se ignora sin respuesta, como JWPLC_ModbusTCP en un sketch Arduino:
+// detrás de una pasarela el Client ve un timeout en lugar de datos de otro
+// equipo. Sin MBTCP_SLAVE (proyectos sin servidor configurado) responde a todos.
+static bool mbtcp_unit_accepted()
+{
+#ifdef MBTCP_SLAVE
+    if (mb_frame_len < 2) return true;   // la validación por FC responde
+    const uint8_t unit = mb_frame[0];
+    if (unit == (uint8_t)MBTCP_SLAVE || unit == 0 || unit == 255) return true;
+    return mb_pdu_is_editor_fc(mb_frame[1]);
+#else
+    return true;
+#endif
+}
+
 // The listen port travels with the project's Modbus server. A firmware built
 // before it did -- or by a toolchain that does not emit it -- keeps the IANA
 // default it always listened on.
@@ -379,6 +398,8 @@ static void jwplc_handle_tcp_client(EthernetClient &client)
     memcpy(mb_frame, &rx.buf[MBAP_SIZE], mb_frame_len);
     rx.len = 0;
 
+    if (!mbtcp_unit_accepted())
+        return;
     process_mbpacket();
     mb_mbap[4] = (mb_frame_len) >> 8;
     mb_mbap[5] = (mb_frame_len) & 0x00FF;
@@ -510,6 +531,8 @@ void handle_tcp()
                 if (j != mb_frame_len) return;
 
                 //Process packet and write back
+                if (!mbtcp_unit_accepted())
+                    return;
                 process_mbpacket();
                 //Calculate packet length for MBAP header (mb_frame_len + 1)
                 mb_mbap[4] = (mb_frame_len) >> 8;
@@ -597,6 +620,8 @@ void handle_tcp()
                 }
 
                 //Process packet and write back
+                if (!mbtcp_unit_accepted())
+                    return;
                 process_mbpacket();
                 //Calculate packet length for MBAP header (mb_frame_len + 1)
                 mb_mbap[4] = (mb_frame_len) >> 8;

@@ -145,6 +145,22 @@ describe('generateModbusDefines', () => {
     })
   })
 
+  describe('the TCP unit id', () => {
+    it('is the server slave id', () => {
+      expect(generateModbusDefines({ network: {} }, 'Serial', { ...tcpServer, slaveId: 7 })).toContain(
+        '#define MBTCP_SLAVE 7',
+      )
+    })
+
+    it('defaults to 1 when the server states none', () => {
+      expect(generateModbusDefines({ network: {} }, 'Serial', tcpServer)).toContain('#define MBTCP_SLAVE 1')
+    })
+
+    it('is not emitted without a TCP server', () => {
+      expect(generateModbusDefines({ network: { enabled: true } }, 'Serial', rtuServer)).not.toContain('MBTCP_SLAVE')
+    })
+  })
+
   describe('the network the TCP server answers over', () => {
     it('emits no MBTCP when the project turned the network off', () => {
       // Serving TCP over a network the project says to leave down produced
