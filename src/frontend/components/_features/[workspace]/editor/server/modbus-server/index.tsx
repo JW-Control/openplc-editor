@@ -310,6 +310,7 @@ const ModbusServerEditor = () => {
   // answers both ids there and routes by function code, so the slave id stays the
   // user's to pick; what is shared is the wire, not the address.
   const rtuAvailable = profile.transports.includes('rtu')
+  const tcpServed = transports.includes('tcp')
   const boardSerialScreen = profile.vppScreens.serial
 
   // A target with no vendor page for this: the host operating system owns the
@@ -601,9 +602,17 @@ const ModbusServerEditor = () => {
               <Row
                 label={tr('Slave ID')}
                 hint={
-                  !rtuAvailable
+                  // JWPLC: the same id is the TCP unit id (the server also answers
+                  // 0 and 255), so it stays editable whenever TCP is served.
+                  !rtuAvailable && !tcpServed
                     ? 'RTU only. TCP addresses by IP.'
-                    : `${MIN_SLAVE_ID}-${MAX_SLAVE_ID}. Takes effect on the next upload.`
+                    : tr(
+                        '{{min}}-{{max}}. Also the Modbus TCP Unit ID (TCP answers 0 and 255 too). Takes effect on the next upload.',
+                        {
+                          min: MIN_SLAVE_ID,
+                          max: MAX_SLAVE_ID,
+                        },
+                      )
                 }
               >
                 <div className='w-24'>
@@ -615,7 +624,7 @@ const ModbusServerEditor = () => {
                     onBlur={commitSlaveId}
                     min={MIN_SLAVE_ID}
                     max={MAX_SLAVE_ID}
-                    disabled={!enabled || !rtuAvailable}
+                    disabled={!enabled || (!rtuAvailable && !tcpServed)}
                     className={inputStyles}
                   />
                 </div>

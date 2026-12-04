@@ -420,6 +420,10 @@ export function generateModbusDefines(
     // ...and THIS is Modbus's: the TCP listener, and the port it answers on.
     if (tcpOn) {
       lines.push(`#define MBTCP_PORT ${server?.port ?? BAREMETAL_DEFAULT_TCP_PORT}`)
+      // JWPLC: el Unit ID que atiende el servidor TCP es el mismo Slave ID del
+      // servidor; además responde a 0 y 255 (equipo directo por TCP) y a las
+      // funciones del editor. Igual que JWPLC_ModbusTCP en un sketch Arduino.
+      lines.push(`#define MBTCP_SLAVE ${resolveServerSlaveId(server?.slaveId)}`)
       lines.push('#define MBTCP')
     }
   }
