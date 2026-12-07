@@ -37,8 +37,8 @@ export function openHmiDesignerTab(store: OpenPLCStore): void {
 }
 
 /**
- * "HMI Designer" of the project tree and of Configuration: the full Designer
- * opens in its own window, and back in OpenPLC the tab shows the binding view.
+ * "HMI Designer" of the project tree and of Configuration: opens the tab. With an
+ * older Designer the main process also opens the full Designer in its own window.
  */
 export async function openHmiDesigner(
   store: OpenPLCStore,
@@ -58,7 +58,7 @@ function canRunScript(node: object): node is ScriptRunner {
   return 'executeJavaScript' in node && typeof node.executeJavaScript === 'function'
 }
 
-/** The binding view follows OpenPLC's theme (designer-openplc-bindings.js, JWPLCBindingsView). */
+/** The Designer in the tab follows OpenPLC's theme (`JWPLCBindingsView.setTheme`). */
 function applyDesignerTheme(node: HTMLElement | null, dark: boolean): void {
   if (!node || !canRunScript(node)) return
   const theme = dark ? 'dark' : 'light'
@@ -66,13 +66,12 @@ function applyDesignerTheme(node: HTMLElement | null, dark: boolean): void {
 }
 
 /**
- * JWPLC HMI Designer tab (Alpha14 F3, bridge 1.4): the Designer's binding view
- * in a `<webview>` (preview, page tabs, object tree and "Variable PLC"),
- * linked to the project's `hmi/` folder. The screen is drawn in the full
- * Designer window ("Editar diseño…"); while it is open this view is read-only
- * and reloads each time the window saves. The main process serves the page
- * and forces its preload (`jwplc-hmi-host/1`). The tab stays mounted while it
- * is open, so switching tabs keeps the view as it was.
+ * JWPLC HMI Designer tab (bridge 1.5): the whole Designer, compacted, in a
+ * `<webview>` linked to the project's `hmi/` folder, where the screen is drawn
+ * and bound to PLC variables. With an older Designer the tab shows the binding
+ * view instead and the screen is drawn in the Designer window. The main process
+ * serves the page and forces its preload (`jwplc-hmi-host/1`). The tab stays
+ * mounted while it is open, so switching tabs keeps the view as it was.
  *
  * - Unsaved changes of the design (window or view) mark the tab like any
  *   project file; OpenPLC's Save (Ctrl+S, Save project, compile) writes them
