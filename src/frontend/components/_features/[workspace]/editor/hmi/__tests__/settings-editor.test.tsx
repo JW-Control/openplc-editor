@@ -59,3 +59,14 @@ describe('HmiSettingsEditor — Local panel', () => {
     expect(screen.queryByTestId('hmi-relock')).toBeNull()
   })
 })
+
+describe('HmiSettingsEditor — HMI in use', () => {
+  it('leaves out the Open HMI settings while the JW HMI is in use', () => {
+    // A JWPLC board: the VPP declares `hmiDisplay`, which the shared capability type does not list.
+    const capabilities = Object.assign({ hmi: PANEL }, { hmiDisplay: true })
+    renderWithBoard({ compiler: 'arduino-cli', core: 'esp32:esp32', preview: 'board.png', specs: {}, capabilities })
+    expect(screen.getByTestId('open-hmi-settings-hidden')).toBeTruthy()
+    expect(screen.queryByTestId('hmi-local-panel')).toBeNull()
+    expect(screen.queryByTestId('hmi-themes')).toBeNull()
+  })
+})

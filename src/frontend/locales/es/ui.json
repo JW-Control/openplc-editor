@@ -1491,5 +1491,8 @@
   "JWPLC Sim could not be started: {{reason}}": "No se pudo iniciar JWPLC Sim: {{reason}}",
   "JWPLC Sim": "JWPLC Sim",
   "{{min}}-{{max}}. Also the Modbus TCP Unit ID (TCP answers 0 and 255 too). Takes effect on the next upload.": "{{min}}-{{max}}. También es el Unit ID de Modbus TCP (por TCP responde además a 0 y 255). Se aplica en la próxima carga.",
-  "The Open HMI settings (start screen, local panel, roles and themes) show when «OpenPLC HMI» is the HMI in use.": "La configuración del Open HMI (pantalla de inicio, panel local, roles y temas) aparece al elegir «Open HMI» como HMI en uso."
+  "The Open HMI settings (start screen, local panel, roles and themes) show when «OpenPLC HMI» is the HMI in use.": "La configuración del Open HMI (pantalla de inicio, panel local, roles y temas) aparece al elegir «Open HMI» como HMI en uso.",
+  "The Open HMI has no screens yet: add one under HMI > Open HMI.": "El Open HMI aún no tiene pantallas: agrega una en HMI > Open HMI.",
+  "Open the Open HMI start screen and upload it with the program.": "Abre la pantalla de inicio del Open HMI y la sube junto con el programa.",
+  "Uploading the program with the Open HMI (start screen {{screen}}).": "Subiendo el programa con el Open HMI (pantalla de inicio {{screen}})."
 }
