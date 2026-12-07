@@ -30,6 +30,7 @@
  *   HMI float/int32_t <- INT, UINT, WORD          %IW / %QW / %MW    int_input / int_output / int_memory
  *   HMI float/int32_t <- DINT, UDINT, DWORD, REAL %MD                dint_memory
  *   HMI float/int32_t <- REAL                     %ID / %QD          real_input / real_output
+ *   HMI char[] (TEXT) <- STRING sin dirección     tabla de depuración (sólo lectura)
  *
  * `"access": "RW"` (only on %MW / %MD) also writes HMI -> PLC: when the
  * screen confirms a new value (e.g. a MENU EDIT_NUM after OK) it is stored,
@@ -101,7 +102,7 @@ export interface GenerateJwplcHmiResult {
 }
 
 type Access = 'R' | 'RW'
-type HmiType = 'bool' | 'float' | 'int32_t'
+type HmiType = 'bool' | 'float' | 'int32_t' | 'char[]'
 
 interface BindingLink {
   hmi: string
@@ -199,7 +200,7 @@ function bindableEntries(projectData: PLCProjectData): PlcEntry[] {
  * Unlocated variables reached through the STruC++ debug table: the C type
  * that holds the value and the clamp range for HMI writes.
  */
-const PROGRAM_VAR_TYPES: Record<string, { cType: string; kind: 'bool' | 'number'; bounds?: string }> = {
+const PROGRAM_VAR_TYPES: Record<string, { cType: string; kind: 'bool' | 'number' | 'text'; bounds?: string }> = {
   BOOL: { cType: 'uint8_t', kind: 'bool' },
   SINT: { cType: 'int8_t', kind: 'number', bounds: '-128.0, 127.0' },
   USINT: { cType: 'uint8_t', kind: 'number', bounds: '0.0, 255.0' },
@@ -211,14 +212,16 @@ const PROGRAM_VAR_TYPES: Record<string, { cType: string; kind: 'bool' | 'number'
   UDINT: { cType: 'uint32_t', kind: 'number', bounds: '0.0, 4294967295.0' },
   DWORD: { cType: 'uint32_t', kind: 'number', bounds: '0.0, 4294967295.0' },
   REAL: { cType: 'float', kind: 'number' },
+  // Read only: copied into a TEXT buffer (`char[]`) from the debug wire form.
+  STRING: { cType: 'uint8_t', kind: 'text' },
 }
 
-/** `'bool'` or `'number'` when an unlocated variable of this IEC type can be linked; otherwise why not. */
+/** `'bool'`, `'number'` or `'text'` when an unlocated variable of this IEC type can be linked; otherwise why not. */
 export function programVarKind(iecType: string, variableClass?: string): string {
   if (variableClass === 'temp') return 'variable temporal (VAR_TEMP): no existe entre scans'
   const support = PROGRAM_VAR_TYPES[iecType.toUpperCase()]
   if (!support)
-    return `${iecType.toUpperCase()} sin dirección todavía no se enlaza (BOOL, enteros hasta 32 bits y REAL)`
+    return `${iecType.toUpperCase()} sin dirección todavía no se enlaza (BOOL, enteros hasta 32 bits, REAL y STRING)`
   return support.kind
 }
 
@@ -354,8 +357,8 @@ function resolveLink(
   if (hmiType === undefined) {
     return `HMI: "${link.hmi}" no es una variable de ${JWPLC_HMI_HEADER_FILE}.`
   }
-  if (hmiType !== 'bool' && hmiType !== 'float' && hmiType !== 'int32_t') {
-    return `HMI: "${link.hmi}" es ${hmiType}; en esta versión sólo se enlazan variables bool, float e int32_t.`
+  if (hmiType !== 'bool' && hmiType !== 'float' && hmiType !== 'int32_t' && hmiType !== 'char[]') {
+    return `HMI: "${link.hmi}" es ${hmiType}; en esta versión sólo se enlazan variables bool, float, int32_t y textos (char[]).`
   }
 
   let address = link.plc
@@ -378,6 +381,9 @@ function resolveLink(
     address = variable.location
   }
 
+  if (hmiType === 'char[]') {
+    return `HMI: "${link.hmi}" es un texto (char[]) y "${link.plc}" está en ${address}; un texto sólo se enlaza a una variable STRING sin dirección.`
+  }
   const slot = imageSlot(address)
   if (typeof slot === 'string') {
     return `HMI: "${link.plc}" está en ${address}: ${slot}.`
@@ -417,11 +423,14 @@ function resolveProgramLink(
   variableClass: string | undefined,
 ): ResolvedLink | string {
   const kind = programVarKind(plcType, variableClass)
-  if (kind !== 'bool' && kind !== 'number') return `HMI: la variable PLC "${link.plc}" es ${kind}.`
-  const hmiKind = hmiType === 'bool' ? 'bool' : 'number'
+  if (kind !== 'bool' && kind !== 'number' && kind !== 'text') return `HMI: la variable PLC "${link.plc}" es ${kind}.`
+  const hmiKind = hmiType === 'bool' ? 'bool' : hmiType === 'char[]' ? 'text' : 'number'
   if (kind !== hmiKind) {
-    const expected = kind === 'bool' ? 'bool' : 'float o int32_t'
+    const expected = { bool: 'bool', number: 'float o int32_t', text: 'de texto (char[])' }[kind]
     return `HMI: "${link.hmi}" es ${hmiType} y "${link.plc}" (${plcType}) necesita una variable HMI ${expected}.`
+  }
+  if (kind === 'text' && link.access === 'RW') {
+    return `HMI: "${link.hmi}" pide escritura (RW) pero un texto sólo se lee del PLC (R).`
   }
   return {
     hmi: link.hmi,
@@ -584,6 +593,7 @@ export function extractJwhmiBindings(jwhmiJson: string): BindingLink[] | string 
 function enabledGlue(links: ResolvedLink[]): string {
   const rw = links.filter((link) => link.access === 'RW')
   const viaProgram = links.some((link) => link.via === 'program')
+  const hasText = links.some((link) => link.hmiType === 'char[]')
   const asserts = links
     .filter((link) => link.via === 'image')
     .map(
@@ -645,6 +655,7 @@ function enabledGlue(links: ResolvedLink[]): string {
     '}',
     '',
     ...(viaProgram ? PROGRAM_VAR_HELPERS : []),
+    ...(hasText ? TEXT_HELPERS : []),
     '// Redondea y limita al rango del tipo IEC destino.',
     'static inline long long jwplcHmiClampRound(double value, double low, double high)',
     '{',
@@ -701,8 +712,38 @@ const PROGRAM_VAR_HELPERS = [
   '',
 ]
 
+const TEXT_HELPERS = [
+  '// STRING en la tabla de depuración: 1 byte de largo + 126 bytes UTF-8 (DEBUG_STRING_WIDTH de STruC++).',
+  'static const uint16_t JWPLC_HMI_STRING_WIRE = 127;',
+  '',
+  '// Copia un STRING del PLC a un texto de la pantalla: lo corta a su tamaño sin partir un carácter UTF-8.',
+  'static inline void jwplcHmiCopyText(char *dest, size_t size, const uint8_t *wire)',
+  '{',
+  '    size_t length = wire[0];',
+  '    if (length > JWPLC_HMI_STRING_WIRE - 1) length = JWPLC_HMI_STRING_WIRE - 1;',
+  '    if (length > size - 1)',
+  '    {',
+  '        length = size - 1;',
+  '        while (length > 0 && (wire[1 + length] & 0xC0) == 0x80) length--;',
+  '    }',
+  '    memcpy(dest, wire + 1, length);',
+  '    dest[length] = 0;',
+  '}',
+  '',
+]
+
 /** PLC -> HMI copy of an unlocated variable (debug table). */
 function programRead(link: ResolvedLink, comment: string): string {
+  if (link.hmiType === 'char[]') {
+    return [
+      comment,
+      '    {',
+      '        uint8_t raw[JWPLC_HMI_STRING_WIRE];',
+      `        if (openplc_debug_read(${programVarMark(link)}, raw) == JWPLC_HMI_STRING_WIRE)`,
+      `            jwplcHmiCopyText(${link.hmi}, sizeof ${link.hmi}, raw);`,
+      '    }',
+    ].join('\n')
+  }
   const { cType } = PROGRAM_VAR_TYPES[link.plcType]
   const read = `jwplcHmiReadVar(${programVarMark(link)}, raw)`
   if (link.access === 'R') {

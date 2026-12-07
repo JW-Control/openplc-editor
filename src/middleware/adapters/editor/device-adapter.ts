@@ -17,6 +17,7 @@
  *   hmi-designer:update-variables               (invoke)
  *   hmi-designer:save                           (invoke)
  *   hmi-designer:dirty                          (on)
+ *   hmi-designer:header-written                 (on)
  *   device:read-license                         (invoke)
  *   device:refresh-license                      (invoke)
  */
@@ -85,6 +86,9 @@ export function createEditorDeviceAdapter(): DevicePort {
 
     onHmiDesignerDirty(callback: (dirty: boolean) => void): () => void {
       return window.bridge.onHmiDesignerDirty(callback)
+    },
+    onHmiDesignerHeaderWritten(callback: () => void): () => void {
+      return window.bridge.onHmiDesignerHeaderWritten(callback)
     },
 
     getVendorDocumentUrl(packageId: string, relPath: string): string | null {

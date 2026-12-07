@@ -629,6 +629,8 @@ class HmiDesignerHost {
     const target = join(session.hmiDir, JWPLC_HMI_HEADER_FILE)
     await mkdir(session.hmiDir, { recursive: true })
     await writeFile(target, text, 'utf-8')
+    // JW: «Compilar y subir con HMI» waits for this to go on with the upload.
+    if (this.live(this.owner)) this.owner.send('hmi-designer:header-written')
     return { ok: true, path: target }
   }
 

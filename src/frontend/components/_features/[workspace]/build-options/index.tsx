@@ -8,7 +8,7 @@ import { cn } from '../../../../utils/cn'
 import { ActivityBarButton } from '../../../_atoms/buttons/activity-bar'
 import { RetroBuild } from '../../../_atoms/retro-icons'
 
-export type BuildOption = 'build-only' | 'build-upload' | 'clean-upload'
+export type BuildOption = 'build-only' | 'build-upload' | 'build-upload-hmi' | 'clean-upload'
 
 type BuildOptionsPopoverProps = {
   /** Disables the trigger button entirely (e.g. compile-in-progress, simulator selected). */
@@ -19,6 +19,9 @@ type BuildOptionsPopoverProps = {
   uploadAvailable: boolean
   /** Tooltip shown when an upload-bearing option is disabled. */
   uploadDisabledReason: string
+  /** JW: offers «Build and upload with HMI» (boards with the JWPLC display). Null: not offered. Otherwise the reason
+   *  it is disabled, or '' when it can be chosen. */
+  hmiUploadDisabledReason?: string | null
   onSelect: (option: BuildOption) => void
 }
 
@@ -63,6 +66,7 @@ export const BuildOptionsPopover = ({
   triggerTooltip,
   uploadAvailable,
   uploadDisabledReason,
+  hmiUploadDisabledReason = null,
   onSelect,
 }: BuildOptionsPopoverProps): ReactNode => {
   const [open, setOpen] = useState(false)
@@ -105,11 +109,24 @@ export const BuildOptionsPopover = ({
           />
           <OptionRow
             label={tr('Build and upload')}
-            description={tr('Compile and upload to the target device.')}
+            description={
+              hmiUploadDisabledReason === null
+                ? tr('Compile and upload to the target device.')
+                : tr('Compile and upload the program only, without the HMI.')
+            }
             disabled={!uploadAvailable}
             disabledReason={uploadDisabledReason}
             onClick={() => choose('build-upload')}
           />
+          {hmiUploadDisabledReason !== null && (
+            <OptionRow
+              label={tr('Build and upload with HMI')}
+              description={tr('Update the HMI in the HMI Designer first, then upload it with the program.')}
+              disabled={!uploadAvailable || hmiUploadDisabledReason !== ''}
+              disabledReason={uploadAvailable ? hmiUploadDisabledReason : uploadDisabledReason}
+              onClick={() => choose('build-upload-hmi')}
+            />
+          )}
           <OptionRow
             label={tr('Clean build and upload')}
             description={tr('Invalidate the cache, fully recompile, then upload.')}

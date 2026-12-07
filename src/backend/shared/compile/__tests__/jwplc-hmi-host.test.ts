@@ -106,6 +106,12 @@ describe('describeHmiVariables', () => {
     expect(entrada).not.toHaveProperty('pou')
   })
 
+  it('offers an unlocated STRING to TEXT, read only', () => {
+    const [mensaje] = describeHmiVariables([candidate('MENSAJE', 'string', '')])
+    expect(mensaje).toMatchObject({ iecType: 'STRING', address: null, hmiTypes: ['char[]'], access: 'R' })
+    expect(mensaje).not.toHaveProperty('reason')
+  })
+
   it.each([
     [candidate('T', 'TON', '', 'derived'), 'tipo de usuario'],
     [candidate('S', 'TIME', ''), 'TIME sin dirección'],

@@ -1,4 +1,5 @@
 import * as Tabs from '@radix-ui/react-tabs'
+import { useHoldHmiToolchain } from '@root/frontend/hooks/use-hold-hmi-toolchain'
 import { tr } from '@root/frontend/locales/tr'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ImperativePanelHandle } from 'react-resizable-panels'
@@ -30,6 +31,7 @@ import { RemoteDeviceEditor } from '../components/_features/[workspace]/editor/d
 import { DiagnosticsEditor } from '../components/_features/[workspace]/editor/diagnostics'
 import { DiffViewerEditor } from '../components/_features/[workspace]/editor/diff-viewer'
 import { GraphicalEditor } from '../components/_features/[workspace]/editor/graphical'
+import { HmiScreenDesigner, HmiSettingsEditor, HmiWidgetEditor } from '../components/_features/[workspace]/editor/hmi'
 import { HmiDesignerEditor } from '../components/_features/[workspace]/editor/hmi-designer'
 import { LibraryManagerEditor } from '../components/_features/[workspace]/editor/library-manager'
 import { LibraryManifestEditor } from '../components/_features/[workspace]/editor/library-manifest'
@@ -47,6 +49,13 @@ import { Search } from '../components/_features/[workspace]/search'
 import { SourceControlPanel } from '../components/_features/[workspace]/source-control'
 import { HostLockBoundary } from '../components/_molecules/editing-lock-boundary'
 import { VariablesPanel } from '../components/_molecules/variables-panel'
+import { BottomPanelHideButton, BottomPanelStrip, BottomPanelTabTrigger } from '../components/_organisms/bottom-panel'
+import {
+  BOTTOM_PANEL_DEFAULT_SIZE,
+  type BottomPanelTabId,
+  isBottomPanelTabId,
+  visibleBottomPanelTabs,
+} from '../components/_organisms/bottom-panel/tabs'
 import { Console as ConsoleComponent } from '../components/_organisms/console'
 import { ConsoleFilters } from '../components/_organisms/console/filters'
 import { Debugger } from '../components/_organisms/debugger'
@@ -59,6 +68,7 @@ import { VariablesEditor } from '../components/_organisms/variables-editor'
 import { WorkspaceActivityBar } from '../components/_organisms/workspace-activity-bar'
 import { WorkspaceMainContent } from '../components/_templates/[workspace]/main-content'
 import { WorkspaceSideContent } from '../components/_templates/[workspace]/side-content'
+import { useBottomPanelShortcut } from '../hooks/use-bottom-panel-shortcut'
 import { useConsoleDockPosition } from '../hooks/use-console-dock-position'
 import {
   useDebugBoolValuesMap,
@@ -69,6 +79,8 @@ import {
 import { useDeviceConnectionMonitor } from '../hooks/use-device-connection-monitor'
 import { useDevicePlcState } from '../hooks/use-device-plc-state'
 import { useRestoreProjectTargetDevice } from '../hooks/use-restore-project-target-device'
+import { useRuntimeAccount } from '../hooks/use-runtime-account'
+import { useRuntimeCommercialLicenseOwner } from '../hooks/use-runtime-commercial-license'
 import { useRuntimePolling } from '../hooks/use-runtime-polling'
 import { forceDebugVariable, releaseDebugVariable } from '../services/debug-force-variable'
 import { buildAllProjectFileContentsPure } from '../services/save-actions'
@@ -194,6 +206,9 @@ const WorkspaceScreen = () => {
 
   // Start global runtime polling for status and logs
   useRuntimePolling()
+  useRuntimeAccount()
+  useHoldHmiToolchain()
+  useRuntimeCommercialLicenseOwner()
   useRestoreProjectTargetDevice()
   // Mirrors a baremetal target's run/stop state from the held device link's existing liveness tick (no timer of its own).
   useDevicePlcState()
@@ -387,11 +402,21 @@ const WorkspaceScreen = () => {
   const leftPanelRef = useRef<PanelMethods | null>(null)
   const workspacePanelRef = useRef<PanelMethods | null>(null)
   const consolePanelRef = useRef<PanelMethods | null>(null)
-  const [activeTab, setActiveTab] = useState('console')
+  const [activeTab, setActiveTab] = useState<BottomPanelTabId>('console')
+  const [isBottomPanelOpen, setIsBottomPanelOpen] = useState(false)
+  const bottomPanelWasOpenedRef = useRef(false)
+  const bottomPanelOpenBeforePerspectiveRef = useRef(false)
+  const previousIsCollapsedRef = useRef(isCollapsed)
   const consoleFollowRequestId = useOpenPLCStore((state) => state.followRequestId)
+  const searchRevealRequestId = useOpenPLCStore((state) => state.revealRequestId)
   const hasSearchResults = searchResults.length > 0
   const { dockPosition: consoleDockPosition, toggleDockPosition: toggleConsoleDockPosition } = useConsoleDockPosition()
   const isConsoleDockedRight = consoleDockPosition === 'right'
+  const bottomPanelTabs = visibleBottomPanelTabs({
+    debug: isDebuggerVisible,
+    search: hasSearchResults,
+    plcLogs: isPlcLogsVisible,
+  })
 
   const togglePanel = () => {
     if (panelRef.current) {
@@ -399,13 +424,47 @@ const WorkspaceScreen = () => {
     }
   }
 
+  const openBottomPanel = useCallback((tab?: BottomPanelTabId) => {
+    if (tab) setActiveTab(tab)
+    consolePanelRef.current?.expand(bottomPanelWasOpenedRef.current ? undefined : BOTTOM_PANEL_DEFAULT_SIZE)
+    bottomPanelWasOpenedRef.current = true
+  }, [])
+
+  const hideBottomPanel = useCallback(() => consolePanelRef.current?.collapse(), [])
+
+  const toggleBottomPanel = useCallback(() => {
+    if (consolePanelRef.current?.isCollapsed() ?? true) openBottomPanel()
+    else hideBottomPanel()
+  }, [openBottomPanel, hideBottomPanel])
+
+  useBottomPanelShortcut(toggleBottomPanel)
+
+  // JW: toggling the dock remounts the panel group (see its `key`), which leaves the new console panel collapsed;
+  // reopen it on the side the user just picked. Skips the first render.
+  const previousDockPositionRef = useRef(consoleDockPosition)
   useEffect(() => {
-    if (hasSearchResults) {
-      setActiveTab('search')
-    } else {
-      setActiveTab((prev) => (prev === 'search' ? 'console' : prev))
-    }
+    if (previousDockPositionRef.current === consoleDockPosition) return
+    previousDockPositionRef.current = consoleDockPosition
+    bottomPanelWasOpenedRef.current = false
+    openBottomPanel()
+  }, [consoleDockPosition, openBottomPanel])
+
+  // Every project opens with the panel hidden, also when the workspace stays mounted across projects.
+  useEffect(() => {
+    hideBottomPanel()
+    setActiveTab('console')
+    bottomPanelWasOpenedRef.current = false
+  }, [projectPath, hideBottomPanel])
+
+  useEffect(() => {
+    if (!hasSearchResults) setActiveTab((prev) => (prev === 'search' ? 'console' : prev))
   }, [hasSearchResults])
+
+  // Each Find in Project that found something shows its results. Skips the initial value (0).
+  useEffect(() => {
+    if (searchRevealRequestId === 0) return
+    openBottomPanel('search')
+  }, [searchRevealRequestId, openBottomPanel])
 
   useEffect(() => {
     if (!isPlcLogsVisible) {
@@ -415,27 +474,35 @@ const WorkspaceScreen = () => {
 
   useEffect(() => {
     if (isDebuggerVisible) {
-      setActiveTab('debug')
+      openBottomPanel('debug')
     } else {
       setActiveTab((prev) => (prev === 'debug' ? 'console' : prev))
     }
-  }, [isDebuggerVisible])
+  }, [isDebuggerVisible, openBottomPanel])
 
+  // Switch Perspective hides the side and bottom panels, and restores the bottom one only if it was open before.
   useEffect(() => {
+    if (previousIsCollapsedRef.current === isCollapsed) return
+    previousIsCollapsedRef.current = isCollapsed
     const action = isCollapsed ? 'collapse' : 'expand'
-    ;[leftPanelRef, workspacePanelRef, consolePanelRef].forEach((ref) => {
+    ;[leftPanelRef, workspacePanelRef].forEach((ref) => {
       if (ref.current && typeof ref.current[action] === 'function') {
         ref.current[action]()
       }
     })
-  }, [isCollapsed])
+    if (isCollapsed) {
+      bottomPanelOpenBeforePerspectiveRef.current = !(consolePanelRef.current?.isCollapsed() ?? true)
+      hideBottomPanel()
+    } else if (bottomPanelOpenBeforePerspectiveRef.current) {
+      openBottomPanel()
+    }
+  }, [isCollapsed, openBottomPanel, hideBottomPanel])
 
   // A build (or other producer) requested the console. Skips the initial value (0) so it never forces the console open on first render.
   useEffect(() => {
     if (consoleFollowRequestId === 0) return
-    consolePanelRef.current?.expand()
-    setActiveTab('console')
-  }, [consoleFollowRequestId])
+    openBottomPanel('console')
+  }, [consoleFollowRequestId, openBottomPanel])
 
   // `setAvailableOptions` owns the alias sync for the active target once boards land; the project's saved board is never overridden on load.
   useEffect(() => {
@@ -530,43 +597,16 @@ const WorkspaceScreen = () => {
   const consolePanelTabs = (
     <Tabs.Root
       value={activeTab}
-      onValueChange={setActiveTab}
+      onValueChange={(value) => isBottomPanelTabId(value) && setActiveTab(value)}
       className='relative flex h-full min-h-0 w-full flex-col gap-2 overflow-hidden'
     >
-      <div className='flex flex-wrap items-center justify-between gap-2'>
-        <Tabs.List className='flex h-7 w-auto shrink-0 select-none gap-4'>
-          <Tabs.Trigger
-            value='console'
-            className='h-7 w-16 rounded-md bg-neutral-100 text-xs font-medium text-brand-light data-[state=active]:bg-blue-500 data-[state=active]:text-white dark:bg-neutral-900 dark:text-neutral-700 dark:data-[state=active]:bg-blue-500 dark:data-[state=active]:text-white'
-          >
-            {tr('Console')}
-          </Tabs.Trigger>
-          {isDebuggerVisible && (
-            <Tabs.Trigger
-              value='debug'
-              className='h-7 w-20 rounded-md bg-neutral-100 text-xs font-medium text-brand-light data-[state=active]:bg-blue-500 data-[state=active]:text-white dark:bg-neutral-900 dark:text-neutral-700 dark:data-[state=active]:bg-blue-500 dark:data-[state=active]:text-white'
-            >
-              {tr('Debugger')}
-            </Tabs.Trigger>
-          )}
-          {hasSearchResults && (
-            <Tabs.Trigger
-              value='search'
-              className='h-7 w-16 rounded-md bg-neutral-100 text-xs font-medium text-brand-light data-[state=active]:bg-blue-500 data-[state=active]:text-white dark:bg-neutral-900 dark:text-neutral-700 dark:data-[state=active]:bg-blue-500 dark:data-[state=active]:text-white'
-            >
-              {tr('Search')}
-            </Tabs.Trigger>
-          )}
-          {isPlcLogsVisible && (
-            <Tabs.Trigger
-              value='plc-logs'
-              className='h-7 w-20 rounded-md bg-neutral-100 text-xs font-medium text-brand-light data-[state=active]:bg-blue-500 data-[state=active]:text-white dark:bg-neutral-900 dark:text-neutral-700 dark:data-[state=active]:bg-blue-500 dark:data-[state=active]:text-white'
-            >
-              {tr('PLC Logs')}
-            </Tabs.Trigger>
-          )}
+      <div className='flex min-h-8 flex-none flex-wrap items-center gap-2'>
+        <Tabs.List className='flex h-7 items-center gap-4'>
+          {bottomPanelTabs.map((tab) => (
+            <BottomPanelTabTrigger key={tab.id} tab={tab} />
+          ))}
         </Tabs.List>
-        <div className='flex flex-wrap items-center justify-end gap-2'>
+        <div className='ml-auto flex flex-wrap items-center justify-end gap-2'>
           {activeTab === 'console' && (
             <>
               <ConsoleFilters />
@@ -584,6 +624,7 @@ const WorkspaceScreen = () => {
             </>
           )}
           <ConsoleDockToggleButton dockPosition={consoleDockPosition} onToggle={toggleConsoleDockPosition} />
+          <BottomPanelHideButton onHide={hideBottomPanel} />
         </div>
       </div>
       <Tabs.Content
@@ -716,9 +757,9 @@ const WorkspaceScreen = () => {
             <ResizablePanel
               id='workspacePanel'
               order={2}
-              // Leave room for the console-right panel (30%) so Explorer +
-              // workspace + console-right sum to ~100% instead of 114%.
-              defaultSize={isConsoleDockedRight ? 54 : 68}
+              // The console panel (bottom or right) starts collapsed at 0 %, so the
+              // workspace keeps the same share in both dock positions.
+              defaultSize={68}
               minSize={50}
               className='flex h-full min-h-0 overflow-hidden'
             >
@@ -732,7 +773,7 @@ const WorkspaceScreen = () => {
                     id='editorPanel'
                     order={1}
                     minSize={15}
-                    defaultSize={69}
+                    defaultSize={100}
                     className={cn(
                       'relative  flex flex-1 grow flex-col overflow-hidden rounded-lg border-2 border-neutral-200 bg-white px-4 py-4 dark:border-neutral-800 dark:bg-neutral-950',
                       {
@@ -787,6 +828,17 @@ const WorkspaceScreen = () => {
                           </HostLockBoundary>
                         )}
                         {editor['type'] === 'plc-library-manifest' && <LibraryManifestEditor />}
+                        {editor['type'] === 'plc-hmi' &&
+                          (editor.meta.kind === 'screen' ? (
+                            <HmiScreenDesigner key={`screen-${editor.meta.name}`} name={editor.meta.name} />
+                          ) : (
+                            <HmiWidgetEditor key={`widget-${editor.meta.name}`} name={editor.meta.name} />
+                          ))}
+                        {editor['type'] === 'plc-hmi-settings' && (
+                          <HostLockBoundary type={editor['type']}>
+                            <HmiSettingsEditor />
+                          </HostLockBoundary>
+                        )}
                         {editor['type'] === 'diff-viewer' && <DiffViewerEditor />}
 
                         <VendorScreenTabs />
@@ -983,14 +1035,23 @@ const WorkspaceScreen = () => {
                       id='consolePanel'
                       order={2}
                       collapsible
-                      defaultSize={31}
+                      defaultSize={0}
                       minSize={22}
-                      className='min-h-0 flex-1 grow rounded-lg border-2 border-neutral-200 bg-white p-4 data-[panel-size="0.0"]:hidden dark:border-neutral-800 dark:bg-neutral-950'
+                      onCollapse={() => setIsBottomPanelOpen(false)}
+                      onExpand={() => setIsBottomPanelOpen(true)}
+                      className='min-h-0 flex-1 grow rounded-lg border-2 border-neutral-200 bg-white px-4 pb-4 pt-2 data-[panel-size="0.0"]:hidden dark:border-neutral-800 dark:bg-neutral-950'
                     >
                       {consolePanelTabs}
                     </ResizablePanel>
                   )}
                 </ResizablePanelGroup>
+                {!isBottomPanelOpen && (
+                  <BottomPanelStrip
+                    tabs={bottomPanelTabs}
+                    onOpenTab={openBottomPanel}
+                    onReopen={() => openBottomPanel()}
+                  />
+                )}
               </div>
             </ResizablePanel>
             {isConsoleDockedRight && (
@@ -1005,10 +1066,12 @@ const WorkspaceScreen = () => {
                   id='consolePanel'
                   order={3}
                   collapsible
-                  defaultSize={30}
+                  defaultSize={0}
                   minSize={22}
                   maxSize={55}
-                  className='relative flex h-full min-h-0 w-full flex-1 grow flex-col rounded-lg border-2 border-neutral-200 bg-white p-4 data-[panel-size="0.0"]:hidden dark:border-neutral-800 dark:bg-neutral-950'
+                  onCollapse={() => setIsBottomPanelOpen(false)}
+                  onExpand={() => setIsBottomPanelOpen(true)}
+                  className='relative flex h-full min-h-0 w-full flex-1 grow flex-col rounded-lg border-2 border-neutral-200 bg-white px-4 pb-4 pt-2 data-[panel-size="0.0"]:hidden dark:border-neutral-800 dark:bg-neutral-950'
                 >
                   {consolePanelTabs}
                 </ResizablePanel>

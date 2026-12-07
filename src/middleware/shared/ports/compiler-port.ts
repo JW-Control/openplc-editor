@@ -1,11 +1,11 @@
 /**
  * CompilerPort — Abstracts the PLC compilation pipeline.
  *
- * Editor adapter: Delegates to main process via IPC (local tools: STruC++, arduino-cli).
- * Web adapter:    Delegates to remote API at compile.getedge.me (callGenerateSt, callCompileSt, etc.).
+ * Editor adapter: Delegates to main process via IPC (local tools: STruC++, arduino-cli, the WebAssembly toolchain).
+ * Web adapter:    Runs the shared pipeline in the browser (the WebAssembly toolchain for the simulator, WebRTC
+ *                 for Runtime v4 uploads).
  *
  * The UI only knows "compile this project" and receives progress events.
- * The adapter decides whether to call local binaries or remote HTTP endpoints.
  *
  * ## Editor IPC methods replaced:
  *   - window.bridge.runCompileProgram()
@@ -46,6 +46,9 @@ export interface CompileProgramArgs {
    *  gates emission on the board's resolved `vppIo` capability;
    *  non-VPP boards ignore this. */
   vendorScreenData?: Record<string, unknown>
+  /** JW: whether the build carries the project's HMI (the one HMI Settings choose). Undefined: it does, as before.
+   *  False: the program only; on a JWPLC the HMI Designer screen stays off. */
+  includeHmi?: boolean
 }
 
 export interface DebugCompileArgs {

@@ -223,6 +223,7 @@ const SystemLibrariesTab = ({ installed, onRefresh }: SystemLibrariesTabProps) =
               )}
               {selectedRow.author && <DetailRow label={tr('Author')} value={selectedRow.author} />}
               {selectedRow.description && <DetailRow label={tr('Description')} value={selectedRow.description} />}
+              {selectedRow.warning && <DetailRow label={tr('Warning')} value={selectedRow.warning} />}
             </div>
             {selectedArchive && <PouTreePreview library={selectedArchive} />}
           </>

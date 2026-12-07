@@ -109,7 +109,7 @@ export type DeviceLicenseState =
    *               paid to pay again is the worst outcome this union exists to
    *               prevent.
    */
-  | { state: 'unlicensed'; entitlementChecked: boolean; backendReason?: string }
+  | { state: 'unlicensed'; entitlementChecked: boolean; backendReason?: string; detail?: string }
   /**
    * The running firmware reports no licence storage.
    *
@@ -254,6 +254,8 @@ export interface DevicePort {
 
   /** Unsaved changes of the design; returns the unsubscribe function. */
   onHmiDesignerDirty?(callback: (dirty: boolean) => void): () => void
+  /** JW: the HMI Designer wrote `hmi/JWPLC_HMI_Generated.h` («Actualizar HMI»). Returns the unsubscribe. */
+  onHmiDesignerHeaderWritten?(callback: () => void): () => void
 
   /**
    * URL the sandboxed vendor configurator iframe loads `relPath` of an installed package from,

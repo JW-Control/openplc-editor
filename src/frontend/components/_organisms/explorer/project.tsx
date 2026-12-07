@@ -12,6 +12,7 @@ import type { TabsProps } from '../../../store/slices/tabs'
 import {
   CreateEditorObjectFromTab,
   HMI_DESIGNER_TAB_NAME,
+  HMI_SETTINGS_TAB_NAME,
   LIBRARY_MANIFEST_TAB_NAME,
 } from '../../../store/slices/tabs/utils'
 import { isUserManagementCapableRuntime } from '../../../utils/device'
@@ -53,13 +54,14 @@ const Project = () => {
   const { toast } = useToast()
   const {
     project: {
-      data: { pous, dataTypes, globalVariableLists, configurations, servers, remoteDevices },
+      data: { pous, dataTypes, globalVariableLists, configurations, servers, remoteDevices, hmi },
       meta: { name, type: projectType, path: projectPath },
     },
     projectActions: { updateMetaName },
     tabsActions: { updateTabs },
     editorActions: { setEditor, addModel, getEditorFromEditors, removeModel },
     workspaceActions: { setSelectedProjectTreeLeaf },
+    hmiActions: { openSettings: openHmiSettings },
     searchQuery,
   } = useOpenPLCStore()
 
@@ -99,6 +101,7 @@ const Project = () => {
   const availableBoards = useOpenPLCStore((s) => s.deviceAvailableOptions.availableBoards)
   const currentBoardInfo = availableBoards.get(deviceBoard)
   const showHmiDesigner = hasHmiDisplay(currentBoardInfo)
+  const showJwplcHmiDesigner = projectCaps.hasVendorScreens && capabilities.hasLocalSerialPorts && showHmiDesigner
   // The HMI's own VPP screen lives in Configuration: one HMI entry in the tree.
   const vendorScreens = currentBoardInfo?.vpp?.screens
     ? Object.entries(currentBoardInfo.vpp.screens)
@@ -531,8 +534,21 @@ const Project = () => {
                     }
                   />
                 ))}
-              {/* JWPLC HMI Designer — boards with an HMI display (JWPLC Basic). */}
-              {projectCaps.hasVendorScreens && capabilities.hasLocalSerialPorts && showHmiDesigner && (
+            </ProjectTreeBranch>
+          )}
+
+          {(projectCaps.hasHmi || projectCaps.hasHmiWidgets) && (hmi || showJwplcHmiDesigner) && (
+            <ProjectTreeBranch branchTarget='hmi'>
+              {projectCaps.hasHmi && (
+                <ProjectTreeLeaf
+                  leafLang='hmiSettings'
+                  leafType='hmi-settings'
+                  label={HMI_SETTINGS_TAB_NAME}
+                  onClick={() => openHmiSettings()}
+                />
+              )}
+              {/* JW: the JWPLC HMI Designer (boards with the JWPLC display), next to HMI Settings. */}
+              {showJwplcHmiDesigner && (
                 <ProjectTreeLeaf
                   key='hmi-designer'
                   leafLang='hmiDesigner'
@@ -541,6 +557,38 @@ const Project = () => {
                   onClick={() => openHmiDesignerTab(store)}
                 />
               )}
+              {(projectCaps.hasHmi ? (hmi?.screens ?? []) : []).map((screen) => (
+                <ProjectTreeLeaf
+                  key={`screen-${screen.name}`}
+                  leafLang='hmiScreen'
+                  leafType='hmi-screen'
+                  label={screen.name}
+                  highlightQuery={searchQuery}
+                  onClick={() =>
+                    handleCreateTab({
+                      name: screen.name,
+                      path: `/hmi/${screen.name}`,
+                      elementType: { type: 'hmi-screen' },
+                    })
+                  }
+                />
+              ))}
+              {(hmi?.widgets ?? []).map((widget) => (
+                <ProjectTreeLeaf
+                  key={`widget-${widget.name}`}
+                  leafLang='hmiWidget'
+                  leafType='hmi-widget'
+                  label={widget.name}
+                  highlightQuery={searchQuery}
+                  onClick={() =>
+                    handleCreateTab({
+                      name: widget.name,
+                      path: `/hmi/widgets/${widget.name}`,
+                      elementType: { type: 'hmi-widget' },
+                    })
+                  }
+                />
+              ))}
             </ProjectTreeBranch>
           )}
 

@@ -13,6 +13,9 @@ export type FileSliceType =
   | 'library-manifest'
   | 'vendor-screen'
   | 'hmi-designer'
+  | 'hmi-screen'
+  | 'hmi-widget'
+  | 'hmi-settings'
   | null
 
 export type FileSliceData = {

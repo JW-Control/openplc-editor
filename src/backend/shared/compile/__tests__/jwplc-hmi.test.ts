@@ -484,7 +484,7 @@ describe('generateJwplcHmi', () => {
   it.each([
     [{ hmi: 'no_existe', plc: 'RELE' }, 'no es una variable de JWPLC_HMI_Generated.h'],
     [{ hmi: 'nivel', plc: '%QX0.5' }, 'necesita una variable HMI bool'],
-    [{ hmi: 'estado', plc: 'RELE' }, 'sólo se enlazan variables bool, float e int32_t'],
+    [{ hmi: 'estado', plc: '%QX0.0' }, 'un texto sólo se enlaza a una variable STRING sin dirección'],
     [{ hmi: 'nivel', plc: 'CONTADOR_MAL' }, 'admite DINT, UDINT, DWORD, REAL'],
     [{ hmi: 'nivel', plc: '%ML0' }, '64 bits'],
     [{ hmi: 'nivel', plc: '%QW0.1' }, 'sólo las direcciones de bit'],
@@ -656,6 +656,73 @@ describe('unlocated variables (STruC++ debug table)', () => {
     expect(programVarKind('DWORD', 'local')).toBe('number')
     expect(programVarKind('LREAL')).toContain('LREAL sin dirección')
     expect(programVarKind('INT', 'temp')).toContain('VAR_TEMP')
+    expect(programVarKind('string')).toBe('text')
+  })
+
+  describe('TEXT <- STRING (read only)', () => {
+    const textProject = () =>
+      project({
+        globals: [variable('AVISO', '', 'STRING')],
+        programs: [{ name: 'main', variables: [variable('MENSAJE', '', 'STRING'), variable('CUENTA', '', 'INT')] }],
+        instances: ['main'],
+      })
+
+    it('copies an unlocated STRING into the TEXT buffer, cut to its size', () => {
+      const result = generateJwplcHmi({
+        header,
+        bindingsJson: undefined,
+        jwhmiJson: jwhmi([{ type: 'TEXT', variable: 'estado', plcBinding: { var: 'MENSAJE', access: 'R' } }]),
+        projectData: textProject(),
+      })
+      expect(result.errors).toEqual([])
+      const glue = result.files['src/jwplc_hmi.h']
+      expect(glue).toContain('static const uint16_t JWPLC_HMI_STRING_WIRE = 127;')
+      expect(glue).toContain('static inline void jwplcHmiCopyText(char *dest, size_t size, const uint8_t *wire)')
+      expect(glue).toContain(
+        'if (openplc_debug_read(@@JWPLC_HMI_VAR(INSTANCE0.MENSAJE,STRING)@@, raw) == JWPLC_HMI_STRING_WIRE)',
+      )
+      expect(glue).toContain('jwplcHmiCopyText(estado, sizeof estado, raw);')
+      expect(glue).not.toContain('jwplcHmiShadow_estado')
+      expect(result.messages).toContain('HMI: estado <- MENSAJE (INSTANCE0.MENSAJE, sin dirección)')
+    })
+
+    it('leaves the text helpers out when no TEXT is linked', () => {
+      const result = generateJwplcHmi({
+        header,
+        bindingsJson: bindings([{ hmi: 'limite', plc: 'CUENTA' }]),
+        projectData: textProject(),
+      })
+      expect(result.files['src/jwplc_hmi.h']).not.toContain('jwplcHmiCopyText')
+    })
+
+    it('refuses a write, a number for a text, a text for a number and a located address', () => {
+      const result = generateJwplcHmi({
+        header,
+        bindingsJson: bindings([
+          { hmi: 'estado', plc: 'AVISO', access: 'RW' },
+          { hmi: 'nivel', plc: 'MENSAJE' },
+        ]),
+        projectData: textProject(),
+      })
+      expect(result.errors).toEqual([
+        'HMI: "estado" pide escritura (RW) pero un texto sólo se lee del PLC (R).',
+        'HMI: "nivel" es float y "MENSAJE" (STRING) necesita una variable HMI de texto (char[]).',
+      ])
+      const numberForText = generateJwplcHmi({
+        header,
+        bindingsJson: bindings([{ hmi: 'estado', plc: 'CUENTA' }]),
+        projectData: textProject(),
+      })
+      expect(numberForText.errors).toEqual([
+        'HMI: "estado" es char[] y "CUENTA" (INT) necesita una variable HMI float o int32_t.',
+      ])
+      const located = generateJwplcHmi({
+        header,
+        bindingsJson: bindings([{ hmi: 'estado', plc: '%MW0' }]),
+        projectData: textProject(),
+      })
+      expect(located.errors[0]).toContain('un texto sólo se enlaza a una variable STRING sin dirección')
+    })
   })
 })
 

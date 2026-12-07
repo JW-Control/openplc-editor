@@ -20,6 +20,7 @@ export const TooltipSidebarWrapperButton = ({
         })
         setVisible(true)
       }
+      timerRef.current = null
     }, 200)
   }
 
@@ -44,6 +45,10 @@ export const TooltipSidebarWrapperButton = ({
       ref={containerRef}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
+      // A pointer that is already over the button (or a synthetic pointermove) also opens the tooltip.
+      onPointerMove={() => {
+        if (!visible && !timerRef.current) handleMouseEnter()
+      }}
       className='flex w-full justify-center'
     >
       {children}
@@ -51,6 +56,7 @@ export const TooltipSidebarWrapperButton = ({
         typeof document !== 'undefined' &&
         createPortal(
           <div
+            role='tooltip'
             style={{
               position: 'fixed',
               top: coords.top,

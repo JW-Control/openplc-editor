@@ -19,7 +19,8 @@
 
 import { imageSlot, JWPLC_HMI_HEADER_FILE, JWPLC_HMI_PROJECT_FILE, programVarKind } from './jwplc-hmi'
 
-export type HmiHostType = 'bool' | 'float' | 'int32_t'
+/** C++ type of the HMI variable a PLC variable can feed; `char[]` is a TEXT buffer (read only). */
+export type HmiHostType = 'bool' | 'float' | 'int32_t' | 'char[]'
 
 export interface HmiCandidateVariable {
   name: string
@@ -95,6 +96,7 @@ export function describeHmiVariables(candidates: HmiCandidateVariable[]): HmiHos
     if (!candidate.location) {
       // Unlocated: read and written through the STruC++ debug table (jwplc-hmi.ts).
       const kind = programVarKind(iecType, candidate.class)
+      if (kind === 'text') return { ...base, hmiTypes: ['char[]'], access: 'R' }
       if (kind !== 'bool' && kind !== 'number') return notBindable(kind)
       return { ...base, hmiTypes: kind === 'bool' ? ['bool'] : ['float', 'int32_t'], access: 'RW' }
     }
