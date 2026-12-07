@@ -53,7 +53,7 @@ export function JwplcHmiTargetPanel(props: {
   const options: TargetOption[] = [
     {
       target: 'jwplc-screen',
-      label: tr('JWPLC screen (HMI Designer)'),
+      label: tr('JWPLC screen (JW HMI)'),
       description: tr("Screens drawn with the JW HMI Designer, on the JWPLC's own display and keys."),
       unavailable: support.jwplcScreen ? null : tr('The selected board has no JWPLC display.'),
     },
@@ -115,7 +115,7 @@ export function JwplcHmiTargetPanel(props: {
                   onClick={() => openHmiDesignerTab(store)}
                   className='mt-1 w-fit rounded-md border border-neutral-300 px-2 py-1 text-neutral-850 hover:border-brand dark:border-neutral-700 dark:text-neutral-200'
                 >
-                  {tr('Open HMI Designer')}
+                  {tr('Open JW HMI')}
                 </button>
               )}
             </label>

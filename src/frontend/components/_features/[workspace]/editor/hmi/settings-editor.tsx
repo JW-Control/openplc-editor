@@ -9,12 +9,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger } from '@root/frontend
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@root/frontend/components/_atoms/table'
 import { ToggleSwitch } from '@root/frontend/components/_atoms/toggle-switch'
 import { useTargetCapabilities } from '@root/frontend/hooks/use-target-capabilities'
+import { tr } from '@root/frontend/locales/tr'
 import { useOpenPLCStore } from '@root/frontend/store'
 import { cn } from '@root/frontend/utils/cn'
 import { isOpenPLCRuntimeV4Target } from '@root/frontend/utils/device'
 import { toast } from '@root/frontend/utils/toast'
 import { useCapabilities } from '@root/middleware/shared/providers/platform-context'
 import { HMI_ADDRESS_PLACEHOLDER, hmiAddress } from '@root/middleware/shared/utils/hmi/address'
+import { resolveJwplcHmiTarget } from '@root/middleware/shared/utils/hmi/jwplc-hmi-target'
 import { screensUsingTheme } from '@root/middleware/shared/utils/hmi/references'
 import {
   HMI_BUILTIN_THEMES,
@@ -35,7 +37,7 @@ import { useProjectRequest } from './designer/hmi-designer'
 import { PreviewLoading } from './designer/parts'
 import { previewProgress } from './designer/preview-progress'
 import { usePreviewSession } from './designer/use-preview-session'
-import { JwplcHmiTargetPanel } from './jwplc-hmi-target-panel'
+import { JwplcHmiTargetPanel, useJwplcHmiTargetSupport } from './jwplc-hmi-target-panel'
 
 const PREVIEW_DEVICE = { id: 'theme', label: 'Theme', width: 640, height: 360, density: 2 }
 const PREVIEW_DELAY_MS = 300
@@ -251,6 +253,7 @@ export function HmiSettingsEditor() {
   const settings = hmi?.settings
   const address = useHmiAddress()
   const panel = useTargetCapabilities().hmi ?? null
+  const hmiTargetSupport = useJwplcHmiTargetSupport()
   const screens = useMemo(() => (hmi?.screens ?? []).map((s) => s.name), [hmi?.screens])
   const [themeName, setThemeName] = useState<string | null>(null)
   const [newTheme, setNewTheme] = useState('')
@@ -258,6 +261,8 @@ export function HmiSettingsEditor() {
   const [pinOpen, setPinOpen] = useState(false)
 
   if (!hmi || !settings) return null
+  // JW: the OpenPLC HMI's settings show only when it is the HMI in use.
+  const openHmiInUse = resolveJwplcHmiTarget(settings.jwplcTarget, hmiTargetSupport) === 'openplc'
   const selectedTheme = settings.themes.find((t) => t.name === themeName) ?? settings.themes[0] ?? null
   const previewTheme = selectedTheme?.name ?? settings.defaultTheme
   const themeNames = [...HMI_BUILTIN_THEMES, ...settings.themes.map((t) => t.name)]
@@ -308,262 +313,281 @@ export function HmiSettingsEditor() {
           chosen={settings.jwplcTarget}
           onChange={(jwplcTarget) => apply({ ...settings, jwplcTarget }, 'jwplcTarget')}
         />
-        <div className='grid items-start gap-6 xl:grid-cols-2'>
-          <Panel title='General'>
-            <Field label='Start screen'>
-              <SettingSelect
-                label='Start screen'
-                testId='hmi-start-screen'
-                value={screens.find((s) => s.toUpperCase() === settings.startScreen.toUpperCase()) ?? screens[0] ?? ''}
-                options={screens.map((s) => ({ value: s, label: s }))}
-                onChange={(startScreen) => apply({ ...settings, startScreen }, 'startScreen')}
-              />
-            </Field>
-            <Field label='Frame period (ms)' error={errors.framePeriodMs}>
-              <CommitInput
-                label='Frame period'
-                className='w-24'
-                inputMode='numeric'
-                testId='hmi-frame-period'
-                value={String(settings.framePeriodMs)}
-                onCommit={(text) => apply({ ...settings, framePeriodMs: Number(text) }, 'framePeriodMs')}
-              />
-            </Field>
-            <Field label='Default theme'>
-              <SettingSelect
-                label='Default theme'
-                testId='hmi-default-theme'
-                value={themeNames.find((t) => t.toUpperCase() === settings.defaultTheme.toUpperCase()) ?? 'Autonomy'}
-                options={themeNames.map((t) => ({ value: t, label: t }))}
-                onChange={(defaultTheme) => apply({ ...settings, defaultTheme }, 'defaultTheme')}
-              />
-            </Field>
-            <Field label='Font'>
-              <SettingSelect
-                label='Font'
-                testId='hmi-font'
-                value={settings.fontVariant}
-                options={HMI_FONT_VARIANTS.map((f) => ({ value: f, label: FONT_LABELS[f] }))}
-                onChange={(font) => {
-                  const fontVariant = HMI_FONT_VARIANTS.find((f) => f === font)
-                  if (fontVariant) apply({ ...settings, fontVariant }, 'fontVariant')
-                }}
-              />
-            </Field>
-            {address !== null && (
-              <Field label='HMI address' width='w-auto'>
-                <span
-                  data-testid='hmi-address'
-                  className='select-text whitespace-nowrap font-caption text-xs font-medium text-neutral-850 dark:text-neutral-300'
-                >
-                  {address}
-                </span>
-              </Field>
-            )}
-          </Panel>
-
-          <Panel title='Local panel' testId='hmi-local-panel'>
-            {panel === null ? (
-              <p data-testid='hmi-local-panel-none' className='text-xs text-neutral-700 dark:text-neutral-300'>
-                The selected board has no local panel.
-              </p>
-            ) : (
-              <>
-                <Field label='Require a PIN' error={errors.pin}>
-                  <ToggleSwitch
-                    aria-label='Require a PIN'
-                    checked={settings.pin.enabled || pinOpen}
-                    onCheckedChange={(on) => {
-                      setPinOpen(on)
-                      if (!on) apply({ ...settings, pin: { enabled: false, value: '' } }, 'pin')
+        {openHmiInUse ? (
+          <>
+            <div className='grid items-start gap-6 xl:grid-cols-2'>
+              <Panel title='General'>
+                <Field label='Start screen'>
+                  <SettingSelect
+                    label='Start screen'
+                    testId='hmi-start-screen'
+                    value={
+                      screens.find((s) => s.toUpperCase() === settings.startScreen.toUpperCase()) ?? screens[0] ?? ''
+                    }
+                    options={screens.map((s) => ({ value: s, label: s }))}
+                    onChange={(startScreen) => apply({ ...settings, startScreen }, 'startScreen')}
+                  />
+                </Field>
+                <Field label='Frame period (ms)' error={errors.framePeriodMs}>
+                  <CommitInput
+                    label='Frame period'
+                    className='w-24'
+                    inputMode='numeric'
+                    testId='hmi-frame-period'
+                    value={String(settings.framePeriodMs)}
+                    onCommit={(text) => apply({ ...settings, framePeriodMs: Number(text) }, 'framePeriodMs')}
+                  />
+                </Field>
+                <Field label='Default theme'>
+                  <SettingSelect
+                    label='Default theme'
+                    testId='hmi-default-theme'
+                    value={
+                      themeNames.find((t) => t.toUpperCase() === settings.defaultTheme.toUpperCase()) ?? 'Autonomy'
+                    }
+                    options={themeNames.map((t) => ({ value: t, label: t }))}
+                    onChange={(defaultTheme) => apply({ ...settings, defaultTheme }, 'defaultTheme')}
+                  />
+                </Field>
+                <Field label='Font'>
+                  <SettingSelect
+                    label='Font'
+                    testId='hmi-font'
+                    value={settings.fontVariant}
+                    options={HMI_FONT_VARIANTS.map((f) => ({ value: f, label: FONT_LABELS[f] }))}
+                    onChange={(font) => {
+                      const fontVariant = HMI_FONT_VARIANTS.find((f) => f === font)
+                      if (fontVariant) apply({ ...settings, fontVariant }, 'fontVariant')
                     }}
                   />
                 </Field>
-                {(settings.pin.enabled || pinOpen) && (
-                  <Field label='PIN' error={errors.pinValue}>
-                    <CommitInput
-                      label='PIN'
-                      className='w-32'
-                      inputMode='numeric'
-                      placeholder='4 to 8 digits'
-                      testId='hmi-pin'
-                      value={settings.pin.value}
-                      onCommit={(value) =>
-                        apply({ ...settings, pin: { enabled: true, value: value.trim() } }, 'pinValue')
-                      }
-                    />
+                {address !== null && (
+                  <Field label='HMI address' width='w-auto'>
+                    <span
+                      data-testid='hmi-address'
+                      className='select-text whitespace-nowrap font-caption text-xs font-medium text-neutral-850 dark:text-neutral-300'
+                    >
+                      {address}
+                    </span>
                   </Field>
                 )}
-                <Field label='Lock again'>
-                  <SettingSelect
-                    label='Lock again'
-                    testId='hmi-relock'
-                    value={settings.relock.mode}
-                    options={[
-                      { value: 'never', label: 'Only at startup' },
-                      { value: 'idle', label: 'After idle minutes' },
-                    ]}
-                    onChange={(mode) =>
-                      apply(
-                        { ...settings, relock: mode === 'idle' ? { mode: 'idle', minutes: 10 } : { mode: 'never' } },
-                        'relock',
-                      )
-                    }
-                  />
-                </Field>
-                {settings.relock.mode === 'idle' && (
-                  <Field label='Idle minutes' error={errors.relock}>
-                    <CommitInput
-                      label='Idle minutes'
-                      className='w-24'
-                      inputMode='numeric'
-                      testId='hmi-relock-minutes'
-                      value={String(settings.relock.minutes)}
-                      onCommit={(text) =>
-                        apply({ ...settings, relock: { mode: 'idle', minutes: Number(text) } }, 'relock')
-                      }
-                    />
-                  </Field>
-                )}
-                {panel.touch && panel.touchCalibration && (
-                  <Field label='Touch calibration'>
-                    <SettingSelect
-                      label='Touch calibration'
-                      testId='hmi-touch-calibration'
-                      value={settings.touchCalibration.mode}
-                      options={[
-                        { value: 'once', label: 'Once' },
-                        { value: 'upload', label: 'After every program upload' },
-                        { value: 'boot', label: 'On every boot' },
-                      ]}
-                      onChange={(mode) => {
-                        const picked = HMI_TOUCH_CALIBRATION_MODES.find((m) => m === mode)
-                        if (picked) apply({ ...settings, touchCalibration: { mode: picked } }, 'touchCalibration')
-                      }}
-                    />
-                  </Field>
-                )}
-              </>
-            )}
-          </Panel>
-        </div>
+              </Panel>
 
-        <Panel title='Screens by role' testId='hmi-role-grid'>
-          <Table className='w-full'>
-            <TableHeader>
-              <TableRow>
-                <TableHead className='w-auto text-left lg:w-auto 2xl:w-auto'>
-                  <span className='px-3'>Screen</span>
-                </TableHead>
-                {['Admin', ...HMI_ROLES.map((r) => ROLE_LABELS[r])].map((role) => (
-                  <TableHead key={role} className='w-28 lg:w-28 2xl:w-28'>
-                    {role}
-                  </TableHead>
-                ))}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {screens.map((screen) => {
-                const grant = screenGrant(settings, screen)
-                return (
-                  <TableRow key={screen}>
-                    <TableCell className='px-3 text-left text-neutral-850 dark:text-neutral-300'>{screen}</TableCell>
-                    <TableCell>
-                      <div className='flex justify-center'>
-                        <Checkbox checked disabled aria-label={`Admin opens ${screen}`} />
-                      </div>
-                    </TableCell>
-                    {HMI_ROLES.map((role) => (
-                      <TableCell key={role}>
-                        <div className='flex justify-center'>
-                          <Checkbox
-                            checked={grant[role]}
-                            aria-label={`${ROLE_LABELS[role]} opens ${screen}`}
-                            data-testid={`hmi-role-${screen}-${role}`}
-                            onCheckedChange={(checked) =>
-                              apply(
-                                {
-                                  ...settings,
-                                  roles: { ...settings.roles, [screen]: { ...grant, [role]: checked === true } },
-                                },
-                                'roles',
-                              )
-                            }
-                          />
-                        </div>
-                      </TableCell>
+              <Panel title='Local panel' testId='hmi-local-panel'>
+                {panel === null ? (
+                  <p data-testid='hmi-local-panel-none' className='text-xs text-neutral-700 dark:text-neutral-300'>
+                    The selected board has no local panel.
+                  </p>
+                ) : (
+                  <>
+                    <Field label='Require a PIN' error={errors.pin}>
+                      <ToggleSwitch
+                        aria-label='Require a PIN'
+                        checked={settings.pin.enabled || pinOpen}
+                        onCheckedChange={(on) => {
+                          setPinOpen(on)
+                          if (!on) apply({ ...settings, pin: { enabled: false, value: '' } }, 'pin')
+                        }}
+                      />
+                    </Field>
+                    {(settings.pin.enabled || pinOpen) && (
+                      <Field label='PIN' error={errors.pinValue}>
+                        <CommitInput
+                          label='PIN'
+                          className='w-32'
+                          inputMode='numeric'
+                          placeholder='4 to 8 digits'
+                          testId='hmi-pin'
+                          value={settings.pin.value}
+                          onCommit={(value) =>
+                            apply({ ...settings, pin: { enabled: true, value: value.trim() } }, 'pinValue')
+                          }
+                        />
+                      </Field>
+                    )}
+                    <Field label='Lock again'>
+                      <SettingSelect
+                        label='Lock again'
+                        testId='hmi-relock'
+                        value={settings.relock.mode}
+                        options={[
+                          { value: 'never', label: 'Only at startup' },
+                          { value: 'idle', label: 'After idle minutes' },
+                        ]}
+                        onChange={(mode) =>
+                          apply(
+                            {
+                              ...settings,
+                              relock: mode === 'idle' ? { mode: 'idle', minutes: 10 } : { mode: 'never' },
+                            },
+                            'relock',
+                          )
+                        }
+                      />
+                    </Field>
+                    {settings.relock.mode === 'idle' && (
+                      <Field label='Idle minutes' error={errors.relock}>
+                        <CommitInput
+                          label='Idle minutes'
+                          className='w-24'
+                          inputMode='numeric'
+                          testId='hmi-relock-minutes'
+                          value={String(settings.relock.minutes)}
+                          onCommit={(text) =>
+                            apply({ ...settings, relock: { mode: 'idle', minutes: Number(text) } }, 'relock')
+                          }
+                        />
+                      </Field>
+                    )}
+                    {panel.touch && panel.touchCalibration && (
+                      <Field label='Touch calibration'>
+                        <SettingSelect
+                          label='Touch calibration'
+                          testId='hmi-touch-calibration'
+                          value={settings.touchCalibration.mode}
+                          options={[
+                            { value: 'once', label: 'Once' },
+                            { value: 'upload', label: 'After every program upload' },
+                            { value: 'boot', label: 'On every boot' },
+                          ]}
+                          onChange={(mode) => {
+                            const picked = HMI_TOUCH_CALIBRATION_MODES.find((m) => m === mode)
+                            if (picked) apply({ ...settings, touchCalibration: { mode: picked } }, 'touchCalibration')
+                          }}
+                        />
+                      </Field>
+                    )}
+                  </>
+                )}
+              </Panel>
+            </div>
+
+            <Panel title='Screens by role' testId='hmi-role-grid'>
+              <Table className='w-full'>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className='w-auto text-left lg:w-auto 2xl:w-auto'>
+                      <span className='px-3'>Screen</span>
+                    </TableHead>
+                    {['Admin', ...HMI_ROLES.map((r) => ROLE_LABELS[r])].map((role) => (
+                      <TableHead key={role} className='w-28 lg:w-28 2xl:w-28'>
+                        {role}
+                      </TableHead>
                     ))}
                   </TableRow>
-                )
-              })}
-            </TableBody>
-          </Table>
-        </Panel>
+                </TableHeader>
+                <TableBody>
+                  {screens.map((screen) => {
+                    const grant = screenGrant(settings, screen)
+                    return (
+                      <TableRow key={screen}>
+                        <TableCell className='px-3 text-left text-neutral-850 dark:text-neutral-300'>
+                          {screen}
+                        </TableCell>
+                        <TableCell>
+                          <div className='flex justify-center'>
+                            <Checkbox checked disabled aria-label={`Admin opens ${screen}`} />
+                          </div>
+                        </TableCell>
+                        {HMI_ROLES.map((role) => (
+                          <TableCell key={role}>
+                            <div className='flex justify-center'>
+                              <Checkbox
+                                checked={grant[role]}
+                                aria-label={`${ROLE_LABELS[role]} opens ${screen}`}
+                                data-testid={`hmi-role-${screen}-${role}`}
+                                onCheckedChange={(checked) =>
+                                  apply(
+                                    {
+                                      ...settings,
+                                      roles: { ...settings.roles, [screen]: { ...grant, [role]: checked === true } },
+                                    },
+                                    'roles',
+                                  )
+                                }
+                              />
+                            </div>
+                          </TableCell>
+                        ))}
+                      </TableRow>
+                    )
+                  })}
+                </TableBody>
+              </Table>
+            </Panel>
 
-        <Panel title='Project themes' testId='hmi-themes'>
-          <div className='flex flex-wrap items-center gap-2'>
-            {settings.themes.length > 0 && (
-              <div className='w-48'>
-                <SettingSelect
-                  label='Theme'
-                  testId='hmi-theme-select'
-                  value={selectedTheme?.name ?? ''}
-                  options={settings.themes.map((t) => ({ value: t.name, label: t.name }))}
-                  onChange={setThemeName}
+            <Panel title='Project themes' testId='hmi-themes'>
+              <div className='flex flex-wrap items-center gap-2'>
+                {settings.themes.length > 0 && (
+                  <div className='w-48'>
+                    <SettingSelect
+                      label='Theme'
+                      testId='hmi-theme-select'
+                      value={selectedTheme?.name ?? ''}
+                      options={settings.themes.map((t) => ({ value: t.name, label: t.name }))}
+                      onChange={setThemeName}
+                    />
+                  </div>
+                )}
+                <CommitInput
+                  label='New theme name'
+                  className='w-48'
+                  placeholder='New theme name'
+                  testId='hmi-theme-new-name'
+                  value={newTheme}
+                  onCommit={setNewTheme}
                 />
+                <button
+                  type='button'
+                  data-testid='hmi-theme-add'
+                  disabled={newTheme.trim() === '' || full}
+                  title={full ? `At most ${HMI_THEMES_MAX} themes, the predefined ones included` : undefined}
+                  onClick={addTheme}
+                  className={BUTTON_CLASS}
+                >
+                  Add theme
+                </button>
               </div>
-            )}
-            <CommitInput
-              label='New theme name'
-              className='w-48'
-              placeholder='New theme name'
-              testId='hmi-theme-new-name'
-              value={newTheme}
-              onCommit={setNewTheme}
-            />
-            <button
-              type='button'
-              data-testid='hmi-theme-add'
-              disabled={newTheme.trim() === '' || full}
-              title={full ? `At most ${HMI_THEMES_MAX} themes, the predefined ones included` : undefined}
-              onClick={addTheme}
-              className={BUTTON_CLASS}
-            >
-              Add theme
-            </button>
-          </div>
-          {errors.themes && <p className='text-xs text-red-600 dark:text-red-400'>{errors.themes}</p>}
-          {selectedTheme && (
-            <div className='flex flex-wrap items-start gap-6 border-t border-neutral-100 pt-4 dark:border-neutral-800'>
-              <div className='flex w-[400px] shrink-0 flex-col gap-3'>
-                <Field label='Based on'>
-                  <SettingSelect
-                    label='Based on'
-                    testId='hmi-theme-base'
-                    value={selectedTheme.base}
-                    options={HMI_BUILTIN_THEMES.map((t) => ({ value: t, label: t }))}
-                    onChange={(base) => {
-                      const known = HMI_BUILTIN_THEMES.find((t) => t === base)
-                      if (known) updateTheme({ ...selectedTheme, base: known })
-                    }}
-                  />
-                </Field>
-                <ThemeColors theme={selectedTheme} settings={settings} onChange={updateTheme} />
-                <div>
-                  <button
-                    type='button'
-                    data-testid='hmi-theme-delete'
-                    onClick={() => deleteTheme(selectedTheme)}
-                    className='text-xs font-medium text-red-600 hover:text-red-700 dark:text-red-400'
-                  >
-                    Delete {selectedTheme.name}
-                  </button>
+              {errors.themes && <p className='text-xs text-red-600 dark:text-red-400'>{errors.themes}</p>}
+              {selectedTheme && (
+                <div className='flex flex-wrap items-start gap-6 border-t border-neutral-100 pt-4 dark:border-neutral-800'>
+                  <div className='flex w-[400px] shrink-0 flex-col gap-3'>
+                    <Field label='Based on'>
+                      <SettingSelect
+                        label='Based on'
+                        testId='hmi-theme-base'
+                        value={selectedTheme.base}
+                        options={HMI_BUILTIN_THEMES.map((t) => ({ value: t, label: t }))}
+                        onChange={(base) => {
+                          const known = HMI_BUILTIN_THEMES.find((t) => t === base)
+                          if (known) updateTheme({ ...selectedTheme, base: known })
+                        }}
+                      />
+                    </Field>
+                    <ThemeColors theme={selectedTheme} settings={settings} onChange={updateTheme} />
+                    <div>
+                      <button
+                        type='button'
+                        data-testid='hmi-theme-delete'
+                        onClick={() => deleteTheme(selectedTheme)}
+                        className='text-xs font-medium text-red-600 hover:text-red-700 dark:text-red-400'
+                      >
+                        Delete {selectedTheme.name}
+                      </button>
+                    </div>
+                  </div>
+                  <ThemePreview theme={previewTheme} />
                 </div>
-              </div>
-              <ThemePreview theme={previewTheme} />
-            </div>
-          )}
-        </Panel>
+              )}
+            </Panel>
+          </>
+        ) : (
+          <p data-testid='open-hmi-settings-hidden' className='text-xs text-neutral-600 dark:text-neutral-400'>
+            {tr(
+              'The Open HMI settings (start screen, local panel, roles and themes) show when «OpenPLC HMI» is the HMI in use.',
+            )}
+          </p>
+        )}
       </div>
     </div>
   )

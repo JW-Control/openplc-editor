@@ -1,4 +1,4 @@
-import { GitCompare, Monitor } from 'lucide-react'
+import { GitCompare } from 'lucide-react'
 import type React from 'react'
 import { ComponentPropsWithoutRef, useCallback } from 'react'
 
@@ -13,6 +13,7 @@ import { GlobalVariableListIcon } from '../../../assets/icons/project/GlobalVari
 import { HmiScreenIcon } from '../../../assets/icons/project/HmiScreen'
 import { HmiWidgetIcon } from '../../../assets/icons/project/HmiWidget'
 import { ILIcon } from '../../../assets/icons/project/IL'
+import { JwHmiIcon } from '../../../assets/icons/project/JwHmi'
 import { LDIcon } from '../../../assets/icons/project/LD'
 import { LibraryIcon } from '../../../assets/icons/project/Library'
 import { LibraryManifestIcon } from '../../../assets/icons/project/LibraryManifest'
@@ -57,7 +58,7 @@ const TabIcons: Record<string, React.ReactNode> = {
   'remote-device': <RemoteDeviceIcon className='h-4 w-4 flex-shrink-0' />,
   server: <ServerIcon className='h-4 w-4 flex-shrink-0' />,
   'vendor-screen': <ConfigIcon className='h-4 w-4 flex-shrink-0' />,
-  'hmi-designer': <Monitor className='h-4 w-4 flex-shrink-0 text-[#0464FB]' />,
+  'hmi-designer': <JwHmiIcon className='h-4 w-4 flex-shrink-0' />,
   'package-manager': <ConfigIcon className='h-4 w-4 flex-shrink-0' />,
   'ethercat-device': <DeviceTransferIcon className='h-4 w-4 flex-shrink-0' />,
   'library-manager': <LibraryIcon className='h-4 w-4 flex-shrink-0' />,
