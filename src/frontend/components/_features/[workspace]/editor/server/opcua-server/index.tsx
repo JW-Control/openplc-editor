@@ -8,6 +8,7 @@ import { cn } from '../../../../../../utils/cn'
 import { InputWithRef } from '../../../../../_atoms/input'
 import { Label } from '../../../../../_atoms/label'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '../../../../../_atoms/select'
+import { EditingLockBoundary } from '../../../../../_molecules/editing-lock-boundary'
 import { DuplicateProtocolNotice } from '../duplicate-protocol-notice'
 import { AddressSpaceTab } from './components/address-space-tab'
 import { CertificatesTab } from './components/certificates-tab'
@@ -56,7 +57,7 @@ export const OpcUaServerEditor = () => {
   const {
     editor,
     project,
-    projectActions: { updateOpcUaServerConfig },
+    projectActions: { updateOpcUaServerConfig, updateOpcUaAddressSpaceNamespace },
     sharedWorkspaceActions: { handleFileAndWorkspaceSavedState },
   } = useOpenPLCStore()
 
@@ -118,6 +119,21 @@ export const OpcUaServerEditor = () => {
     [localConfig, serverName, updateOpcUaServerConfig, handleFileAndWorkspaceSavedState],
   )
 
+  const handleNamespaceUpdate = useCallback(
+    (namespaceUri: string) => {
+      if (!localConfig) return
+
+      setLocalConfig((prev) => {
+        if (!prev) return prev
+        return { ...prev, addressSpace: { ...prev.addressSpace, namespaceUri } }
+      })
+
+      updateOpcUaAddressSpaceNamespace(serverName, namespaceUri)
+      handleFileAndWorkspaceSavedState(serverName)
+    },
+    [localConfig, serverName, updateOpcUaAddressSpaceNamespace, handleFileAndWorkspaceSavedState],
+  )
+
   if (protocol !== 'opcua') {
     return (
       <div className='flex h-full w-full items-center justify-center'>
@@ -162,13 +178,14 @@ export const OpcUaServerEditor = () => {
           value='general'
           className='flex min-h-0 flex-1 flex-col overflow-hidden pt-4 data-[state=inactive]:hidden'
         >
-          <div className='min-h-0 flex-1 overflow-auto pb-4'>
+          <EditingLockBoundary className='h-auto min-h-0 w-auto flex-1 overflow-auto pb-4'>
             <GeneralSettingsTab
               config={localConfig}
               onServerUpdate={handleServerSettingsUpdate}
               onCycleTimeUpdate={handleCycleTimeUpdate}
+              onNamespaceUpdate={handleNamespaceUpdate}
             />
-          </div>
+          </EditingLockBoundary>
         </Tabs.Content>
 
         {/* Security Profiles Tab */}
@@ -176,13 +193,13 @@ export const OpcUaServerEditor = () => {
           value='security'
           className='flex min-h-0 flex-1 flex-col overflow-hidden pt-4 data-[state=inactive]:hidden'
         >
-          <div className='min-h-0 flex-1 overflow-auto pb-4'>
+          <EditingLockBoundary className='h-auto min-h-0 w-auto flex-1 overflow-auto pb-4'>
             <SecurityProfilesTab
               config={localConfig}
               serverName={serverName}
               onConfigChange={() => handleFileAndWorkspaceSavedState(serverName)}
             />
-          </div>
+          </EditingLockBoundary>
         </Tabs.Content>
 
         {/* Users Tab */}
@@ -190,13 +207,13 @@ export const OpcUaServerEditor = () => {
           value='users'
           className='flex min-h-0 flex-1 flex-col overflow-hidden pt-4 data-[state=inactive]:hidden'
         >
-          <div className='min-h-0 flex-1 overflow-auto pb-4'>
+          <EditingLockBoundary className='h-auto min-h-0 w-auto flex-1 overflow-auto pb-4'>
             <UsersTab
               config={localConfig}
               serverName={serverName}
               onConfigChange={() => handleFileAndWorkspaceSavedState(serverName)}
             />
-          </div>
+          </EditingLockBoundary>
         </Tabs.Content>
 
         {/* Certificates Tab */}
@@ -204,13 +221,13 @@ export const OpcUaServerEditor = () => {
           value='certificates'
           className='flex min-h-0 flex-1 flex-col overflow-hidden pt-4 data-[state=inactive]:hidden'
         >
-          <div className='min-h-0 flex-1 overflow-auto pb-4'>
+          <EditingLockBoundary className='h-auto min-h-0 w-auto flex-1 overflow-auto pb-4'>
             <CertificatesTab
               config={localConfig}
               serverName={serverName}
               onConfigChange={() => handleFileAndWorkspaceSavedState(serverName)}
             />
-          </div>
+          </EditingLockBoundary>
         </Tabs.Content>
 
         {/* Address Space Tab */}
@@ -236,9 +253,15 @@ interface GeneralSettingsTabProps {
   config: OpcUaServerConfig
   onServerUpdate: (updates: Partial<OpcUaServerConfig['server']>) => void
   onCycleTimeUpdate: (cycleTimeMs: number) => void
+  onNamespaceUpdate: (namespaceUri: string) => void
 }
 
-const GeneralSettingsTab = ({ config, onServerUpdate, onCycleTimeUpdate }: GeneralSettingsTabProps) => {
+const GeneralSettingsTab = ({
+  config,
+  onServerUpdate,
+  onCycleTimeUpdate,
+  onNamespaceUpdate,
+}: GeneralSettingsTabProps) => {
   // Local state for text inputs to allow typing before validation
   const [port, setPort] = useState(config.server.port.toString())
   const [cycleTime, setCycleTime] = useState(config.cycleTimeMs.toString())
@@ -246,6 +269,7 @@ const GeneralSettingsTab = ({ config, onServerUpdate, onCycleTimeUpdate }: Gener
   const [applicationUri, setApplicationUri] = useState(config.server.applicationUri)
   const [productUri, setProductUri] = useState(config.server.productUri)
   const [endpointPath, setEndpointPath] = useState(config.server.endpointPath)
+  const [namespaceUri, setNamespaceUri] = useState(config.addressSpace.namespaceUri)
 
   // Sync local state when config changes
   useEffect(() => {
@@ -255,6 +279,7 @@ const GeneralSettingsTab = ({ config, onServerUpdate, onCycleTimeUpdate }: Gener
     setApplicationUri(config.server.applicationUri)
     setProductUri(config.server.productUri)
     setEndpointPath(config.server.endpointPath)
+    setNamespaceUri(config.addressSpace.namespaceUri)
   }, [config])
 
   const handlePortBlur = useCallback(() => {
@@ -302,6 +327,12 @@ const GeneralSettingsTab = ({ config, onServerUpdate, onCycleTimeUpdate }: Gener
       onServerUpdate({ endpointPath })
     }
   }, [endpointPath, config.server.endpointPath, onServerUpdate])
+
+  const handleNamespaceUriBlur = useCallback(() => {
+    if (namespaceUri !== config.addressSpace.namespaceUri) {
+      onNamespaceUpdate(namespaceUri)
+    }
+  }, [namespaceUri, config.addressSpace.namespaceUri, onNamespaceUpdate])
 
   return (
     <div className='flex flex-col gap-6'>
@@ -419,6 +450,35 @@ const GeneralSettingsTab = ({ config, onServerUpdate, onCycleTimeUpdate }: Gener
         </div>
       </div>
 
+      <div className='flex flex-col gap-4 rounded-lg border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900'>
+        <h3 className='font-caption text-sm font-semibold text-neutral-950 dark:text-white'>
+          {tr('Namespace Configuration')}
+        </h3>
+
+        <div className='flex items-center gap-4'>
+          <Label
+            htmlFor='opcua-namespace-uri'
+            className='w-32 whitespace-nowrap text-xs text-neutral-950 dark:text-white'
+          >
+            {tr('Namespace URI')}
+          </Label>
+          <div className='w-64'>
+            <InputWithRef
+              id='opcua-namespace-uri'
+              type='text'
+              value={namespaceUri}
+              onChange={(e) => setNamespaceUri(e.target.value)}
+              onBlur={handleNamespaceUriBlur}
+              placeholder='urn:openplc:opcua:namespace'
+              className={inputStyles}
+            />
+          </div>
+          <span className='text-xs text-neutral-600 dark:text-neutral-400'>
+            {tr("Unique namespace identifier for this server's address space")}
+          </span>
+        </div>
+      </div>
+
       {/* Application Identity Section */}
       <div className='flex flex-col gap-4 rounded-lg border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900'>
         <h3 className='font-caption text-sm font-semibold text-neutral-950 dark:text-white'>
@@ -488,31 +548,6 @@ const GeneralSettingsTab = ({ config, onServerUpdate, onCycleTimeUpdate }: Gener
             {tr('Update frequency for OPC-UA variables (10-10000ms)')}
           </span>
         </div>
-      </div>
-
-      {/* Namespace Configuration Section */}
-      <div className='flex flex-col gap-4 rounded-lg border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900'>
-        <h3 className='font-caption text-sm font-semibold text-neutral-950 dark:text-white'>
-          {tr('Namespace Configuration')}
-        </h3>
-
-        {/* Namespace URI */}
-        <div className='flex items-center gap-4'>
-          <Label className='w-32 whitespace-nowrap text-xs text-neutral-950 dark:text-white'>
-            {tr('Namespace URI')}
-          </Label>
-          <div className='w-80'>
-            <InputWithRef
-              type='text'
-              value={config.addressSpace.namespaceUri}
-              readOnly
-              className={cn(inputStyles, 'bg-neutral-50 dark:bg-neutral-900')}
-            />
-          </div>
-        </div>
-        <p className='text-xs text-neutral-500 dark:text-neutral-400'>
-          {tr('The namespace URI for OpenPLC variables in the OPC-UA address space')}
-        </p>
       </div>
     </div>
   )

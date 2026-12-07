@@ -1076,12 +1076,29 @@ const createProjectSlice: StateCreator<ProjectSliceRoot, [], [], ProjectSlice> =
       )
     },
 
+    getVppExtension: (packageId, screenId) => {
+      return getState().project.data.vppExtensions?.[packageId]?.[screenId]
+    },
+    setVppExtension: (packageId, screenId, data) => {
+      setState(
+        produce((slice: ProjectSlice) => {
+          if (!slice.project.data.vppExtensions) slice.project.data.vppExtensions = {}
+          if (!slice.project.data.vppExtensions[packageId]) slice.project.data.vppExtensions[packageId] = {}
+          slice.project.data.vppExtensions[packageId][screenId] = data
+        }),
+      )
+    },
+
     // -----------------------------------------------------------------------
     // POU
     // -----------------------------------------------------------------------
     createPou: (dto) => {
       const existing = getState().project.data.pous.find((p) => p.name === dto.data.name)
       if (existing) return fail('POU already exists')
+      // `GVL` is reserved for the global variable namespace used by the Data Hub qualifier wire
+      // format, so allowing a POU with that name would make `GVL.foo` ambiguous between the two
+      // scopes. Case-insensitive because IEC identifiers are case-insensitive on compile.
+      if (dto.data.name.toUpperCase() === 'GVL') return fail('POU name "GVL" is reserved for the global namespace')
 
       setState(
         produce((slice: ProjectSlice) => {
@@ -2328,6 +2345,40 @@ const createProjectSlice: StateCreator<ProjectSliceRoot, [], [], ProjectSlice> =
           if (!server?.opcuaServerConfig) return
           server.opcuaServerConfig.addressSpace.nodes = server.opcuaServerConfig.addressSpace.nodes.filter(
             (n) => n.id !== nodeId,
+          )
+        }),
+      )
+      return ok()
+    },
+    addOpcUaNodes: (name, nodes) => {
+      const server = getState().project.data.servers?.find((s) => s.name === name)
+      if (!server?.opcuaServerConfig) return fail('OPC-UA server not found')
+
+      setState(
+        produce((slice: ProjectSlice) => {
+          const target = slice.project.data.servers?.find((s) => s.name === name)
+          if (!target?.opcuaServerConfig) return
+          const taken = new Set(target.opcuaServerConfig.addressSpace.nodes.map((n) => n.id))
+          for (const node of nodes) {
+            if (taken.has(node.id)) continue
+            taken.add(node.id)
+            target.opcuaServerConfig.addressSpace.nodes.push(node)
+          }
+        }),
+      )
+      return ok()
+    },
+    removeOpcUaNodes: (name, nodeIds) => {
+      const server = getState().project.data.servers?.find((s) => s.name === name)
+      if (!server?.opcuaServerConfig) return fail('OPC-UA server not found')
+
+      setState(
+        produce((slice: ProjectSlice) => {
+          const target = slice.project.data.servers?.find((s) => s.name === name)
+          if (!target?.opcuaServerConfig) return
+          const doomed = new Set(nodeIds)
+          target.opcuaServerConfig.addressSpace.nodes = target.opcuaServerConfig.addressSpace.nodes.filter(
+            (n) => !doomed.has(n.id),
           )
         }),
       )

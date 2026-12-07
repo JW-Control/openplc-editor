@@ -2,6 +2,7 @@ import { tr } from '@root/frontend/locales/tr'
 
 import type { PLCVariable } from '../../../../middleware/shared/ports/types'
 import { WarningIcon } from '../../../assets/icons/interface/Warning'
+import { useIsEditingLocked } from '../../../hooks/use-editing-lock'
 import { useOpenPLCStore } from '../../../store'
 import type { RungLadderState } from '../../../store/slices/ladder'
 import { BasicNodeData } from '../../_atoms/graphical-editor/ladder/utils/types'
@@ -90,6 +91,7 @@ function resolveDeleteTarget(data: unknown): { name: string; elementType: Delete
 
 const ConfirmDeleteElementModal = ({ rung, isOpen, ...rest }: ConfirmDeleteElementProps) => {
   const store = useOpenPLCStore()
+  const isEditingLocked = useIsEditingLocked()
   const {
     editor,
     project: {
@@ -170,6 +172,10 @@ const ConfirmDeleteElementModal = ({ rung, isOpen, ...rest }: ConfirmDeleteEleme
   }
 
   const handleDeleteElement = (): void => {
+    if (isEditingLocked) {
+      closeModal()
+      return
+    }
     try {
       // Ladder rung deletion: takes precedence when a rung is provided.
       // Rung deletes are an in-editor edit, not a file-level deletion — they

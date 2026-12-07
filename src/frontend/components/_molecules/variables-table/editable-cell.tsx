@@ -10,6 +10,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 
 import type { PLCVariable } from '../../../../middleware/shared/ports/types'
+import { useIsEditingLocked } from '../../../hooks/use-editing-lock'
 import { pinSelectors, remoteDeviceSelectors, vendorIoSelectors } from '../../../hooks/use-store-selectors'
 import { useOpenPLCStore, useOpenPLCStoreApi } from '../../../store'
 import { ProjectResponse } from '../../../store/slices/project'
@@ -73,19 +74,18 @@ const EditableNameCellImpl = ({
   // below (a rename commit), never during render, so they're fetched
   // fresh via `store.getState()` there instead.
   const store = useOpenPLCStoreApi()
-  const { editor, searchQuery, getVariable, updatePou, updateVariable, pous, configurations, isDebuggerVisible } =
-    useOpenPLCStore(
-      useShallow((s) => ({
-        editor: s.editor,
-        searchQuery: s.searchQuery,
-        getVariable: s.projectActions.getVariable,
-        updatePou: s.projectActions.updatePou,
-        updateVariable: s.projectActions.updateVariable,
-        pous: s.project.data.pous,
-        configurations: s.project.data.configurations,
-        isDebuggerVisible: s.workspace.isDebuggerVisible,
-      })),
-    )
+  const { editor, searchQuery, getVariable, updatePou, updateVariable, pous, configurations } = useOpenPLCStore(
+    useShallow((s) => ({
+      editor: s.editor,
+      searchQuery: s.searchQuery,
+      getVariable: s.projectActions.getVariable,
+      updatePou: s.projectActions.updatePou,
+      updateVariable: s.projectActions.updateVariable,
+      pous: s.project.data.pous,
+      configurations: s.project.data.configurations,
+    })),
+  )
+  const isDebuggerVisible = useIsEditingLocked()
   // We need to keep and update the state of the cell normally
   const [cellValue, setCellValue] = useState(initialValue)
   const [isEditing, setIsEditing] = useState(false)
@@ -366,14 +366,14 @@ const EditableInitialValueCellImpl = ({
 }: IEditableCellProps) => {
   const initialValue = getValue<string>()
 
-  const { editor, searchQuery, getVariable, isDebuggerVisible } = useOpenPLCStore(
+  const { editor, searchQuery, getVariable } = useOpenPLCStore(
     useShallow((s) => ({
       editor: s.editor,
       searchQuery: s.searchQuery,
       getVariable: s.projectActions.getVariable,
-      isDebuggerVisible: s.workspace.isDebuggerVisible,
     })),
   )
+  const isDebuggerVisible = useIsEditingLocked()
   // We need to keep and update the state of the cell normally
   const [cellValue, setCellValue] = useState(initialValue)
   const [isEditing, setIsEditing] = useState(false)
@@ -476,14 +476,14 @@ const EditableLocationCellImpl = ({
   const initialValue = getValue<string>()
   const { toast } = useToast()
 
-  const { editor, searchQuery, getVariable, isDebuggerVisible } = useOpenPLCStore(
+  const { editor, searchQuery, getVariable } = useOpenPLCStore(
     useShallow((s) => ({
       editor: s.editor,
       searchQuery: s.searchQuery,
       getVariable: s.projectActions.getVariable,
-      isDebuggerVisible: s.workspace.isDebuggerVisible,
     })),
   )
+  const isDebuggerVisible = useIsEditingLocked()
   const existingPins = pinSelectors.usePins()
   const remoteIOPoints = remoteDeviceSelectors.useRemoteDeviceIOPoints()
   const vendorIoEntries = vendorIoSelectors.useVendorIoEntries()
@@ -690,7 +690,7 @@ const EditableDocumentationCellImpl = ({
   selected = true,
 }: IEditableCellProps) => {
   const initialValue = getValue<string | undefined>()
-  const isDebuggerVisible = useOpenPLCStore((s) => s.workspace.isDebuggerVisible)
+  const isDebuggerVisible = useIsEditingLocked()
   // We need to keep and update the state of the cell normally
   const [cellValue, setCellValue] = useState(initialValue ?? '')
 

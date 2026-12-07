@@ -53,6 +53,7 @@ const configuration: webpack.Configuration = {
     main: join(srcMainPath, 'main.ts'),
     preload: join(srcMainPath, 'modules/preload/preload.ts'),
     'hmi-designer-preload': join(srcMainPath, 'modules/preload/hmi-designer-preload.ts'),
+    'clang-worker': join(srcPath, 'backend/editor/wasm-toolchain/clang-worker.ts'),
   },
 
   output: {
