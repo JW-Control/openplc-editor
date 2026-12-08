@@ -8,6 +8,17 @@ modbus_pdu.cpp - Transport-agnostic Modbus PDU dispatch + per-FC frame shape
 #include "modbus_registers.h"
 #include "modbus_debug.h"
 
+// JWPLC: function codes outside the editor's range (the board's configuration screen, A21 C5) are offered to the
+// HAL before they are refused. It fills mb_frame[1..] with the reply and sets *len; returning false keeps the
+// upstream ILLEGAL_FUNCTION answer. Weak default: no extensions.
+extern "C" bool __attribute__((weak)) hardwareModbusExtension(uint8_t *frame, uint16_t *len, uint16_t cap)
+{
+    (void)frame;
+    (void)len;
+    (void)cap;
+    return false;
+}
+
 // Derived per function code, exactly as process_mbpacket() below parses the
 // fields — the single source of truth for the RTU frame shape.
 int32_t mb_pdu_request_len(const uint8_t *f, uint16_t n)
@@ -297,6 +308,14 @@ void process_mbpacket()
 #endif
 
         default:
+        {
+            uint16_t len = mb_frame_len;
+            if (hardwareModbusExtension(mb_frame, &len, MB_RESPONSE_CAPACITY))
+            {
+                mb_frame_len = len;
+                break;
+            }
             exceptionResponse(fcode, MB_EX_ILLEGAL_FUNCTION);
+        }
     }
 }

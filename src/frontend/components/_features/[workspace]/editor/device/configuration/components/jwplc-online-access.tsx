@@ -13,6 +13,7 @@ import { useCallback, useState } from 'react'
 import { useOpenPLCStore, useOpenPLCStoreApi } from '../../../../../../../store'
 import { cn } from '../../../../../../../utils/cn'
 import { Label } from '../../../../../../_atoms/label'
+import { JwplcBoardConfigPanel } from './jwplc-board-config'
 
 const NETWORK_SECTION = 'network'
 
@@ -203,6 +204,8 @@ export function JwplcOnlineAccess() {
             />
             {ipInvalid && <span className='text-xs text-red-500'>IP no válida</span>}
           </div>
+
+          <JwplcBoardConfigPanel deviceIp={access.deviceIp} />
 
           <label className='flex items-center gap-2 text-xs text-neutral-950 dark:text-white'>
             <input

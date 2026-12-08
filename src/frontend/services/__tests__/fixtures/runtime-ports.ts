@@ -138,6 +138,8 @@ export function createFakeDevice(log: PortCallLog): DevicePort {
     refreshBoards: () => unexpected(log, 'device.refreshBoards'),
     refreshCommunicationPorts: () => unexpected(log, 'device.refreshCommunicationPorts'),
     discoverJwplcDevices: () => unexpected(log, 'device.discoverJwplcDevices'),
+    readJwplcBoardConfig: () => unexpected(log, 'device.readJwplcBoardConfig'),
+    applyJwplcProjectConfig: () => unexpected(log, 'device.applyJwplcProjectConfig'),
     getPreviewImage: () => unexpected(log, 'device.getPreviewImage'),
     getVendorDocumentUrl: () => {
       record(log, 'unexpected device.getVendorDocumentUrl')

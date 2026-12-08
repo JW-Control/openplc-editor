@@ -29,7 +29,10 @@ import type {
   DeviceLicenseReport,
   DeviceLicenseRequest,
   DevicePort,
+  JwplcBoardConfigResult,
   JwplcDeviceDiscoveryResult,
+  JwplcProjectConfigTarget,
+  JwplcUseProjectConfigResult,
   OpenHmiDesignerArgs,
   OpenHmiDesignerResult,
   OpenInJwplcSimResult,
@@ -58,6 +61,18 @@ export function createEditorDeviceAdapter(): DevicePort {
 
     discoverJwplcDevices(options?: { hintIps?: string[] }): Promise<JwplcDeviceDiscoveryResult> {
       return window.bridge.discoverJwplcDevices(options) as Promise<JwplcDeviceDiscoveryResult>
+    },
+
+    readJwplcBoardConfig(ip: string): Promise<JwplcBoardConfigResult> {
+      return window.bridge.readJwplcBoardConfig(ip)
+    },
+
+    applyJwplcProjectConfig(
+      ip: string,
+      target: JwplcProjectConfigTarget,
+      pin: string,
+    ): Promise<JwplcUseProjectConfigResult> {
+      return window.bridge.applyJwplcProjectConfig(ip, target, pin)
     },
 
     getPreviewImage(imageName: string, packagePath?: string): Promise<string> {

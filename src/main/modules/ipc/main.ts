@@ -53,6 +53,7 @@ import {
 } from '@root/backend/editor/edge-version-control'
 import { EsiProjectFiles } from '@root/backend/editor/ethercat'
 import { readFolderBytes, readFolderText } from '@root/backend/editor/hmi/hmi-preview-files'
+import { connectJwplcRecoveryTransport } from '@root/backend/editor/jwplc-recovery/tcp-transport'
 import { createDesktopCatalogTransport } from '@root/backend/editor/library-manager/desktop-catalog-transport'
 import { resolveBuildWorkspace } from '@root/backend/editor/project/cloud-build-workspace'
 import { describeRetrievedLibraries } from '@root/backend/editor/project/describe-retrieved-libraries'
@@ -74,6 +75,7 @@ import type {
 import { runEsiParseOp } from '@root/backend/shared/ethercat/esi-parse-ops'
 import { buildNeedsArduinoComponents } from '@root/backend/shared/firmware/board-toolchain'
 import { getHalsFile } from '@root/backend/shared/firmware/hals-loader'
+import { applyJwplcProjectConfig, readJwplcBoardConfig } from '@root/backend/shared/jwplc-recovery/board-config'
 import { listPublicLibraries, PublicLibrarySchema } from '@root/backend/shared/library/public-catalog-client'
 import { discoverJwplcDevices } from '@root/backend/shared/network/jwplc-device-discovery'
 import type { SnapshotMetadata } from '@root/backend/shared/project/project-snapshot-archive'
@@ -932,6 +934,42 @@ class MainProcessBridge implements MainIpcModule {
     }
   }
 
+  handleHardwareReadJwplcBoardConfig = async (_event: IpcMainInvokeEvent, ip: unknown) => {
+    if (typeof ip !== 'string' || ip.trim() === '') return { success: false, error: 'Falta la IP del JWPLC.' }
+    try {
+      const transport = await connectJwplcRecoveryTransport(ip.trim())
+      try {
+        return await readJwplcBoardConfig(transport)
+      } finally {
+        transport.close()
+      }
+    } catch (error) {
+      return { success: false, error: getErrorMessage(error) }
+    }
+  }
+
+  handleHardwareApplyJwplcProjectConfig = async (
+    _event: IpcMainInvokeEvent,
+    ip: unknown,
+    target: unknown,
+    pin: unknown,
+  ) => {
+    if (typeof ip !== 'string' || ip.trim() === '') return { success: false, error: 'Falta la IP del JWPLC.' }
+    if (target !== 'network' && target !== 'rtu' && target !== 'all')
+      return { success: false, error: 'Destino inválido.' }
+    if (typeof pin !== 'string') return { success: false, error: 'PIN inválido.' }
+    try {
+      const transport = await connectJwplcRecoveryTransport(ip.trim())
+      try {
+        return await applyJwplcProjectConfig(transport, target, pin)
+      } finally {
+        transport.close()
+      }
+    } catch (error) {
+      return { success: false, error: getErrorMessage(error) }
+    }
+  }
+
   setupMainIpcListener() {
     this.cleanupHandlers()
 
@@ -1037,6 +1075,8 @@ class MainProcessBridge implements MainIpcModule {
     this.registerHandle('hardware:refresh-communication-ports', this.handleHardwareRefreshCommunicationPorts)
     this.registerHandle('hardware:refresh-available-boards', this.handleHardwareRefreshAvailableBoards)
     this.registerHandle('hardware:discover-jwplc-devices', this.handleHardwareDiscoverJwplcDevices)
+    this.registerHandle('hardware:read-jwplc-board-config', this.handleHardwareReadJwplcBoardConfig)
+    this.registerHandle('hardware:apply-jwplc-project-config', this.handleHardwareApplyJwplcProjectConfig)
 
     this.registerHandle('packages:import-from-file', this.handlePackagesImportFromFile)
     this.registerHandle('packages:install-from-url', this.handlePackagesInstallFromUrl)

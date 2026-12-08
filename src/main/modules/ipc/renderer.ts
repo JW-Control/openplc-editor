@@ -23,6 +23,9 @@ import type {
   DeviceConnectionStatusPayload,
   DeviceLicenseReport,
   DeviceLicenseRequest,
+  JwplcBoardConfigResult,
+  JwplcProjectConfigTarget,
+  JwplcUseProjectConfigResult,
   OpenHmiDesignerArgs,
   OpenHmiDesignerResult,
   OpenInJwplcSimResult,
@@ -534,6 +537,13 @@ const rendererProcessBridge = {
     }>
     error?: string
   }> => ipcRenderer.invoke('hardware:discover-jwplc-devices', options),
+  readJwplcBoardConfig: (ip: string): Promise<JwplcBoardConfigResult> =>
+    ipcRenderer.invoke('hardware:read-jwplc-board-config', ip),
+  applyJwplcProjectConfig: (
+    ip: string,
+    target: JwplcProjectConfigTarget,
+    pin: string,
+  ): Promise<JwplcUseProjectConfigResult> => ipcRenderer.invoke('hardware:apply-jwplc-project-config', ip, target, pin),
 
   importPackageFromFile: (): Promise<{
     success: boolean

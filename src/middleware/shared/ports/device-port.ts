@@ -192,6 +192,40 @@ export type JwplcDeviceDiscoveryResult = {
   error?: string
 }
 
+/** Where a JWPLC Basic takes a setting from: its own screen (NVS) or the uploaded project. */
+export type JwplcConfigSource = 'board' | 'project'
+
+/** Network and Modbus RTU a JWPLC Basic is using, as its running program reports them (FC 0x70). */
+export interface JwplcBoardConfig {
+  version: number
+  network: {
+    source: JwplcConfigSource
+    dhcp: boolean
+    ready: boolean
+    ipAddress: string
+    subnet: string
+    gateway: string
+    dns: string
+    macAddress: string
+  }
+  rtu: {
+    source: JwplcConfigSource
+    /** False when the program does not serve Modbus RTU on the RS-485. */
+    active: boolean
+    baudRate: number
+    format: string
+    slaveId: number
+  }
+  /** True once the board's admin PIN is no longer the factory one. */
+  pinChanged: boolean
+}
+
+export type JwplcBoardConfigResult = { success: boolean; config?: JwplcBoardConfig; error?: string }
+
+export type JwplcProjectConfigTarget = 'network' | 'rtu' | 'all'
+
+export type JwplcUseProjectConfigResult = { success: boolean; needPin?: boolean; error?: string }
+
 export interface DevicePort {
   /**
    * Get all available boards with their hardware specs and pin configurations.
@@ -227,6 +261,16 @@ export interface DevicePort {
    * asks them directly, for a JWPLC on another subnet.
    */
   discoverJwplcDevices(options?: { hintIps?: string[] }): Promise<JwplcDeviceDiscoveryResult>
+
+  /** JWPLC Basic: reads the network and Modbus RTU its running program uses, and where each comes from. */
+  readJwplcBoardConfig(ip: string): Promise<JwplcBoardConfigResult>
+
+  /** JWPLC Basic: drops the board's own network and/or RTU for the project's (asks the board PIN); it restarts. */
+  applyJwplcProjectConfig(
+    ip: string,
+    target: JwplcProjectConfigTarget,
+    pin: string,
+  ): Promise<JwplcUseProjectConfigResult>
 
   /**
    * Get a board preview image for display in the UI.
