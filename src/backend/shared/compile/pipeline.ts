@@ -20,6 +20,8 @@
  * `emit` callback (progress events).  No disk I/O, no globals.
  */
 
+import { resolveJwplcNetworkUpload } from '@root/middleware/shared/utils/jwplc/resolve-network-upload'
+
 import { buildOpcUaRuntimeConfig, generateOpcUaHeaderContent } from '../../../frontend/utils/opcua'
 import type { S7CommSlaveConfigLike } from '../../../frontend/utils/s7comm'
 import { generateS7CommHeaderContent } from '../../../frontend/utils/s7comm'
@@ -1339,6 +1341,33 @@ async function runCompilePipelineInner(
   if (compileOnly) {
     emit({ stage: 'done', message: 'Compile only mode — skipping upload to Arduino board.', level: 'info' })
     return { success: true, md5, binary: compileResult.binary, uploaded: false }
+  }
+
+  // JWPLC Edition: the JWPLC Basic's Network screen can send the program over
+  // Modbus TCP (through its JWPLC_Recovery partition) instead of USB.
+  const jwplcNetwork = resolveJwplcNetworkUpload({ platform: boardEntry.platform, vendorScreenData, runtimeIpAddress })
+  if (jwplcNetwork) {
+    if (jwplcNetwork.error !== undefined) return bailError(emit, 'upload', jwplcNetwork.error)
+    if (!port.uploadJwplcNetwork)
+      return bailError(emit, 'upload', 'Upload over the network to a JWPLC is only available in the desktop editor.')
+    emit({
+      stage: 'upload',
+      message: `Uploading firmware to the JWPLC at ${jwplcNetwork.ip} over Modbus TCP...`,
+      level: 'info',
+    })
+    const netResult = await port.uploadJwplcNetwork(
+      {
+        ip: jwplcNetwork.ip,
+        history: jwplcNetwork.history,
+        fqbn: typeof boardEntry.platform === 'string' ? boardEntry.platform : '',
+        md5,
+      },
+      makePlatformLog(emit, 'upload'),
+    )
+    if (!netResult.ok)
+      return bailError(emit, 'upload', 'Failed to upload to the JWPLC over the network.', netResult.errors)
+    emit({ stage: 'done', message: 'JWPLC network upload complete.', level: 'info' })
+    return { success: true, md5, binary: compileResult.binary, uploaded: true }
   }
 
   // Physical Arduino direct upload.  Uses `communicationPort` (the

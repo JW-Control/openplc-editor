@@ -5,10 +5,11 @@ import { ToggleSwitch } from '@root/frontend/components/_atoms/toggle-switch'
 import { FieldHelpIcon, TooltipProvider } from '@root/frontend/components/_atoms/tooltip'
 import { boardSelectors } from '@root/frontend/hooks/use-store-selectors'
 import { tr } from '@root/frontend/locales/tr'
-import { useOpenPLCStore } from '@root/frontend/store'
+import { useOpenPLCStore, useOpenPLCStoreApi } from '@root/frontend/store'
 import { evalVisible, type VisibleCondition } from '@root/frontend/utils/vpp/eval-visible'
 import { resolveFieldOptions } from '@root/frontend/utils/vpp/field-options'
 import { useOptionalDevice } from '@root/middleware/shared/providers/platform-context'
+import { jwplcDiscoveryHints } from '@root/middleware/shared/utils/jwplc/online-access'
 import { type MouseEvent, useCallback, useEffect, useRef, useState } from 'react'
 
 import type { ScreenSection } from '../index'
@@ -129,6 +130,7 @@ function FormLayout({ section, disabled = false }: FormLayoutProps) {
   // Routes to the right project slice (vendorScreenData or vppExtensions) and
   // handles the read-modify-write merge; see `use-section-storage.ts`.
   const storage = useSectionStorage(section)
+  const storeApi = useOpenPLCStoreApi()
   // Board context for dynamic `optionsRef` resolution (e.g. the Modbus RTU
   // serial-port picker reading `board.serialPorts`).
   const deviceBoard = useOpenPLCStore((s) => s.deviceDefinitions.configuration.deviceBoard)
@@ -240,7 +242,10 @@ function FormLayout({ section, disabled = false }: FormLayoutProps) {
         setHasJwplcDiscoverySearched(true)
 
         if (!device) return
-        const result = await device.discoverJwplcDevices()
+        const configuration = storeApi.getState().deviceDefinitions.configuration
+        const result = await device.discoverJwplcDevices({
+          hintIps: jwplcDiscoveryHints(configuration.vendorScreenData, configuration.runtimeIpAddress),
+        })
 
         if (!result.success) {
           setJwplcDiscoveryError(result.error ?? 'No se pudo buscar dispositivos JWPLC.')
@@ -255,7 +260,7 @@ function FormLayout({ section, disabled = false }: FormLayoutProps) {
         setIsDiscoveringJwplc(false)
       }
     },
-    [device, isDiscoveringJwplc],
+    [device, isDiscoveringJwplc, storeApi],
   )
 
   return (

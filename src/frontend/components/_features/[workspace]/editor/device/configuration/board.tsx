@@ -5,6 +5,7 @@ import { tr } from '@root/frontend/locales/tr'
 import type { RuntimeProvisioningOperation } from '@root/middleware/shared/ports/runtime-provisioning-port'
 import { useCapabilities, useDevice, usePackages } from '@root/middleware/shared/providers/platform-context'
 import { evaluateVppBackplaneGate, vppGateStateFor } from '@root/middleware/shared/utils/build-gate/vpp-backplane-gate'
+import { isJwplcBasicBoard } from '@root/middleware/shared/utils/jwplc/online-access'
 import { resolveTargetCapabilities } from '@root/middleware/shared/utils/target-capabilities'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
@@ -34,6 +35,7 @@ import { Modal, ModalContent, ModalFooter, ModalHeader, ModalTitle } from '../..
 import { DeviceEditorSlot } from '../../../../../_templates/[editors]/device-editor-slot'
 import { DeviceLicenseStatus } from './components/device-license-status'
 import { HmiDesignerLauncher } from './components/hmi-designer-launcher'
+import { JwplcOnlineAccess } from './components/jwplc-online-access'
 import { PinMappingTable } from './components/pin-mapping-table'
 import { RuntimeCommercialLicenseStatus } from './components/runtime-commercial-license-status'
 
@@ -739,6 +741,7 @@ const Board = memo(function () {
             </>
           ) : capabilities.hasLocalSerialPorts ? (
             <>
+              {isJwplcBasicBoard(currentBoardInfo) && <JwplcOnlineAccess />}
               <div id='communication-ports-selector' className='flex w-full items-center justify-start gap-1'>
                 <Label
                   id='communication-ports-selector-label'

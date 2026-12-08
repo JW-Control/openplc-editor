@@ -185,6 +185,20 @@ export interface UploadArduinoBoardArgs {
   ipAddress?: string
 }
 
+/** JWPLC Edition: upload to a JWPLC Basic over Modbus TCP through its
+ *  JWPLC_Recovery partition (editor-only). The adapter reads the firmware the
+ *  compile left on disk and the project snapshot itself. */
+export interface UploadJwplcNetworkArgs {
+  /** Address of the JWPLC (program or recovery, same IP). */
+  ip: string
+  /** Keep this upload in the board's microSD history. */
+  history: boolean
+  /** Fully-qualified board name of this build, to find its firmware. */
+  fqbn: string
+  /** MD5 of the compiled program, stored with the history entry. */
+  md5?: string
+}
+
 /** Runtime v3 upload (legacy, editor-only).  Web's adapter MUST
  *  no-op this with `{ ok: true }` — v3 is end-of-life and the web
  *  frontend never offers v3 as a target. */
@@ -352,6 +366,11 @@ export interface CompilerPlatformPort {
   /** Step 13b of the editor pipeline (Arduino direct path).
    *  Web no-ops. */
   uploadArduinoBoard(args: UploadArduinoBoardArgs, log: PlatformLog): Promise<UploadResult>
+
+  /** JWPLC Edition: upload over Modbus TCP to a JWPLC Basic (its Network
+   *  screen says `upload_via: network`). Optional: a platform without it
+   *  makes the pipeline report that this upload is not available there. */
+  uploadJwplcNetwork?(args: UploadJwplcNetworkArgs, log: PlatformLog): Promise<UploadResult>
 
   /** Step 13c of the editor pipeline (runtime v3 path).
    *  Web no-ops. */

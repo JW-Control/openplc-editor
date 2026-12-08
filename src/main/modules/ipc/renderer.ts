@@ -521,7 +521,9 @@ const rendererProcessBridge = {
     ipcRenderer.invoke('hardware:refresh-available-boards'),
   refreshCommunicationPorts: (): Promise<{ address: string; boardName?: string; manufacturer?: string }[]> =>
     ipcRenderer.invoke('hardware:refresh-communication-ports'),
-  discoverJwplcDevices: (): Promise<{
+  discoverJwplcDevices: (options?: {
+    hintIps?: string[]
+  }): Promise<{
     success: boolean
     devices?: Array<{
       ipAddress: string
@@ -531,7 +533,7 @@ const rendererProcessBridge = {
       sourceAddress: string
     }>
     error?: string
-  }> => ipcRenderer.invoke('hardware:discover-jwplc-devices'),
+  }> => ipcRenderer.invoke('hardware:discover-jwplc-devices', options),
 
   importPackageFromFile: (): Promise<{
     success: boolean

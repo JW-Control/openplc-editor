@@ -14,6 +14,8 @@ export type JwplcDiscoveredDevice = {
   model?: string
   macAddress?: string
   networkMode?: string
+  /** `program` or `recovery` (JWPLC_Recovery answers discovery with `run=recovery`). */
+  runMode?: string
 }
 
 export type JwplcDeviceDiscoveryOptions = {
@@ -21,12 +23,17 @@ export type JwplcDeviceDiscoveryOptions = {
   timeoutMs?: number
   concurrency?: number
   udpTimeoutMs?: number
+  /** Addresses known to the editor (Debug IP, last device IP). Their /24 is swept too and each gets a unicast
+   *  discovery request, which reaches a JWPLC on another subnet where broadcast does not. */
+  hintIps?: string[]
 }
 
 type LocalNetwork = {
   interfaceName: string
   sourceAddress: string
   broadcastAddress: string
+  /** Routed (hinted) subnet: send the UDP request to these hosts instead of broadcasting. */
+  unicastTargets?: string[]
 }
 
 const DEFAULT_PORT = 502
@@ -70,6 +77,28 @@ const getLocalNetworks = (): LocalNetwork[] => {
   return networks
 }
 
+const IPV4_TEXT = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/
+
+/** /24 networks of the hinted addresses that are not already local. */
+export const getHintNetworks = (hintIps: readonly string[], local: readonly LocalNetwork[]): LocalNetwork[] => {
+  const mask = ipToLong('255.255.255.0')
+  const localBases = new Set(local.map((n) => (ipToLong(n.sourceAddress) & mask) >>> 0))
+  const byBase = new Map<number, string[]>()
+  for (const raw of hintIps) {
+    const ip = raw.trim()
+    if (!IPV4_TEXT.test(ip) || ip.startsWith('0.') || ip.startsWith('127.')) continue
+    const base = (ipToLong(ip) & mask) >>> 0
+    if (localBases.has(base)) continue
+    byBase.set(base, [...(byBase.get(base) ?? []), ip])
+  }
+  return [...byBase.entries()].map(([base, ips]) => ({
+    interfaceName: 'routed',
+    sourceAddress: '',
+    broadcastAddress: longToIp((base + 255) >>> 0),
+    unicastTargets: [...new Set(ips)],
+  }))
+}
+
 const getScanTargets = (networks: LocalNetwork[]) => {
   const targets: Array<{
     ipAddress: string
@@ -78,8 +107,8 @@ const getScanTargets = (networks: LocalNetwork[]) => {
   }> = []
 
   for (const network of networks) {
-    const sourceLong = ipToLong(network.sourceAddress)
-    const networkBase = sourceLong & ipToLong('255.255.255.0')
+    const baseFrom = network.sourceAddress || network.broadcastAddress
+    const networkBase = ipToLong(baseFrom) & ipToLong('255.255.255.0')
 
     for (let host = 1; host <= 254; host++) {
       const ipAddress = longToIp((networkBase + host) >>> 0)
@@ -149,6 +178,7 @@ const discoverNativeOnNetwork = (network: LocalNetwork, timeoutMs: number): Prom
       const vendor = payload.vendor || 'JW Control'
       const macAddress = payload.mac
       const networkMode = payload.mode
+      const runMode = payload.run
 
       found.set(`${ipAddress}:${port}`, {
         ipAddress,
@@ -162,14 +192,15 @@ const discoverNativeOnNetwork = (network: LocalNetwork, timeoutMs: number): Prom
         model,
         macAddress,
         networkMode,
+        runMode,
       })
     })
 
-    socket.bind(0, network.sourceAddress, () => {
+    socket.bind(0, network.sourceAddress || undefined, () => {
       try {
         socket.setBroadcast(true)
 
-        const targets = [...new Set(['255.255.255.255', network.broadcastAddress])]
+        const targets = network.unicastTargets ?? [...new Set(['255.255.255.255', network.broadcastAddress])]
 
         for (const target of targets) {
           socket.send(JWPLC_DISCOVERY_REQUEST, JWPLC_DISCOVERY_PORT, target)
@@ -274,7 +305,8 @@ export const discoverJwplcDevices = async (
   const udpTimeoutMs = options.udpTimeoutMs ?? DEFAULT_UDP_TIMEOUT_MS
   const concurrency = options.concurrency ?? DEFAULT_CONCURRENCY
 
-  const networks = getLocalNetworks()
+  const localNetworks = getLocalNetworks()
+  const networks = [...localNetworks, ...getHintNetworks(options.hintIps ?? [], localNetworks)]
 
   const nativeDevices = await discoverNativeJwplcDevices(networks, udpTimeoutMs)
   const tcpDevices = await discoverModbusTcpDevices(networks, port, timeoutMs, concurrency)

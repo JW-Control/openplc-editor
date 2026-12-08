@@ -182,6 +182,8 @@ export type JwplcDiscoveredDevice = {
   model?: string
   macAddress?: string
   networkMode?: string
+  /** `program` or `recovery`. */
+  runMode?: string
 }
 
 export type JwplcDeviceDiscoveryResult = {
@@ -221,9 +223,10 @@ export interface DevicePort {
 
   /**
    * Discover JWPLC/Modbus TCP devices reachable from local network interfaces.
-   * Fase 1: TCP scan on Modbus TCP port 502.
+   * Fase 1: TCP scan on Modbus TCP port 502. `hintIps` (Debug IP, last device IP) also sweeps their /24 and
+   * asks them directly, for a JWPLC on another subnet.
    */
-  discoverJwplcDevices(): Promise<JwplcDeviceDiscoveryResult>
+  discoverJwplcDevices(options?: { hintIps?: string[] }): Promise<JwplcDeviceDiscoveryResult>
 
   /**
    * Get a board preview image for display in the UI.

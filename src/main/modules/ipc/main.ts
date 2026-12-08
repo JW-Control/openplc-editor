@@ -919,9 +919,13 @@ class MainProcessBridge implements MainIpcModule {
     this.registeredHandleChannels = []
   }
 
-  handleHardwareDiscoverJwplcDevices = async (_event: IpcMainInvokeEvent) => {
+  handleHardwareDiscoverJwplcDevices = async (_event: IpcMainInvokeEvent, options?: unknown) => {
     try {
-      const devices = await discoverJwplcDevices()
+      const hints =
+        typeof options === 'object' && options !== null && 'hintIps' in options && Array.isArray(options.hintIps)
+          ? options.hintIps.filter((ip): ip is string => typeof ip === 'string').slice(0, 8)
+          : []
+      const devices = await discoverJwplcDevices({ hintIps: hints })
       return { success: true, devices }
     } catch (error) {
       return { success: false, error: getErrorMessage(error) }

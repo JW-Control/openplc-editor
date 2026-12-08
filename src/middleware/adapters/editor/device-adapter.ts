@@ -56,8 +56,8 @@ export function createEditorDeviceAdapter(): DevicePort {
       return window.bridge.refreshCommunicationPorts()
     },
 
-    discoverJwplcDevices(): Promise<JwplcDeviceDiscoveryResult> {
-      return window.bridge.discoverJwplcDevices() as Promise<JwplcDeviceDiscoveryResult>
+    discoverJwplcDevices(options?: { hintIps?: string[] }): Promise<JwplcDeviceDiscoveryResult> {
+      return window.bridge.discoverJwplcDevices(options) as Promise<JwplcDeviceDiscoveryResult>
     },
 
     getPreviewImage(imageName: string, packagePath?: string): Promise<string> {

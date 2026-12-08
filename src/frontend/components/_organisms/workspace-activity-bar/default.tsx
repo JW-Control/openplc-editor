@@ -13,6 +13,7 @@ import {
 } from '@root/middleware/shared/utils/build-gate/variables-text-gate'
 import { evaluateVppBackplaneGate, vppGateStateFor } from '@root/middleware/shared/utils/build-gate/vpp-backplane-gate'
 import { resolveJwplcHmiTarget } from '@root/middleware/shared/utils/hmi/jwplc-hmi-target'
+import { resolveJwplcNetworkUpload } from '@root/middleware/shared/utils/jwplc/resolve-network-upload'
 import { composeLibraryDebugHarness } from '@root/middleware/shared/utils/library-debug/compose-library-debug-harness'
 import { commercialLicenseConsoleLines, demoModeConsoleLines } from '@root/middleware/shared/utils/licensing'
 import { engineeringActionRefusal } from '@root/middleware/shared/utils/runtime-users/roles'
@@ -372,7 +373,15 @@ export const DefaultWorkspaceActivityBar = ({ zoom }: DefaultWorkspaceActivityBa
 
       const caps = resolveTargetCapabilities(currentBoardInfo)
       const doUpload = !isSimulatorBoard && !(overrides?.compileOnly ?? false)
-      const isEthernetUpload = currentBoardInfo?.uploadMethod === 'ethernet'
+      // JWPLC Basic set to upload over Modbus TCP: the debugger's TCP link is freed instead of the serial port.
+      const jwplcNetworkUpload = doUpload
+        ? resolveJwplcNetworkUpload({
+            platform: currentBoardInfo?.platform,
+            vendorScreenData: deviceDefinitions.configuration.vendorScreenData,
+            runtimeIpAddress: deviceDefinitions.configuration.runtimeIpAddress || null,
+          })
+        : null
+      const isEthernetUpload = currentBoardInfo?.uploadMethod === 'ethernet' || jwplcNetworkUpload !== null
       const willUpload = doUpload && caps.directUsbUpload && !isEthernetUpload
       const licenseStatusBeforeUpload = store.getState().runtimeCommercialLicense.status
       let serialWasReleased = false
@@ -448,7 +457,7 @@ export const DefaultWorkspaceActivityBar = ({ zoom }: DefaultWorkspaceActivityBa
           for (const line of demoModeConsoleLines()) addLog({ level: 'warning', message: line })
         }
 
-        if (willEthUpload && result.success) {
+        if (willEthUpload && jwplcNetworkUpload === null && result.success) {
           const cfg = store.getState().deviceDefinitions.configuration
           const vsd = (cfg.vendorScreenData ?? {}) as {
             modbus_tcp?: { ip_address?: string }

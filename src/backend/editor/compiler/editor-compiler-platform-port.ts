@@ -25,11 +25,13 @@
  */
 
 import { readFolderBytes } from '@root/backend/editor/hmi/hmi-preview-files'
+import { connectJwplcRecoveryTransport } from '@root/backend/editor/jwplc-recovery/tcp-transport'
 import {
   ARDUINO_EXPORT_DIR,
   planBuildTreeSync,
   staticCandidates,
 } from '@root/backend/shared/compile/steps/plan-build-tree-sync'
+import { buildJwplcUploadMeta, uploadJwplcOverNetwork } from '@root/backend/shared/jwplc-recovery/network-upload'
 import { deployReachedDevice, deployRuntimeProgram } from '@root/backend/shared/library/deploy-runtime-program'
 import { probeRuntimeVersion } from '@root/backend/shared/library/probe-runtime-version'
 import {
@@ -42,6 +44,7 @@ import {
   transpileToSt as runJsonTranspiler,
 } from '@root/backend/shared/transpilers/st-transpiler'
 import type { WasmCompileService } from '@root/backend/shared/wasm-toolchain/wasm-compile-service'
+import { APP_VERSION } from '@root/frontend/data/constants/app-version'
 import type {
   CheckRuntimeVersionArgs,
   CheckRuntimeVersionResult,
@@ -57,6 +60,7 @@ import type {
   TranspileToStArgs,
   TranspileToStResult,
   UploadArduinoBoardArgs,
+  UploadJwplcNetworkArgs,
   UploadResult,
   UploadRuntimeV3Args,
   UploadRuntimeV4Args,
@@ -537,6 +541,60 @@ export function createEditorCompilerPlatformPort(
     },
 
     /**
+     * JWPLC Edition — upload to a JWPLC Basic over Modbus TCP
+     * (`backend/shared/jwplc-recovery/network-upload.ts`). The firmware is the
+     * `.bin` arduino-cli left in the build dir; the project travels zipped (the
+     * same snapshot the runtime-v4 upload sends) so the board's microSD history
+     * can hand it back later.
+     */
+    async uploadJwplcNetwork(args: UploadJwplcNetworkArgs, log: PlatformLog): Promise<UploadResult> {
+      const binPath = await findBuildArtifactInCompilationPath(context.compilationPath, args.fqbn, 'Baremetal.ino.bin')
+      if (!binPath) {
+        log('No compiled firmware (Baremetal.ino.bin) found for the JWPLC upload.', 'error')
+        return { ok: false }
+      }
+      const firmware = new Uint8Array(await fs.readFile(binPath))
+
+      let snapshot: { archive: Buffer; metadata: string } | null = null
+      try {
+        snapshot = (await context.buildUploadSnapshot?.()) ?? null
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        log(
+          `The project could not be packed for the board history (${message}); uploading the firmware only.`,
+          'warning',
+        )
+      }
+
+      const result = await uploadJwplcOverNetwork(
+        {
+          connect: (ip) => connectJwplcRecoveryTransport(ip),
+          sha256: (data) => Promise.resolve(new Uint8Array(createHash('sha256').update(data).digest())),
+          sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+          now: () => Date.now(),
+        },
+        {
+          ip: args.ip,
+          firmware,
+          project: snapshot ? new Uint8Array(snapshot.archive) : undefined,
+          meta: buildJwplcUploadMeta({
+            snapshotMetadata: snapshot?.metadata,
+            md5: args.md5,
+            editorVersion: APP_VERSION,
+            date: new Date(),
+          }),
+          history: args.history,
+          log: (message, level) => log(message, level),
+        },
+      )
+      if (!result.ok) {
+        log(result.error ?? 'Upload to the JWPLC failed.', 'error')
+        return { ok: false }
+      }
+      return { ok: true }
+    },
+
+    /**
      * Runtime v3 upload — sends the raw `program.st` (with embedded
      * c_blocks markers) to the device's v3 endpoint.  v3 is end-of-
      * life; web's adapter no-ops this (web doesn't expose v3 as a
@@ -808,13 +866,22 @@ function readVppRuntimeFloor(context: EditorCompilerPlatformPortContext, boardTa
  * in `readdir`.
  */
 export async function findHexInCompilationPath(compilationPath: string, fqbn: string): Promise<string | null> {
+  return findBuildArtifactInCompilationPath(compilationPath, fqbn, 'Baremetal.ino.hex')
+}
+
+/** Same lookup as `findHexInCompilationPath` for any artefact name (e.g. ESP32 `Baremetal.ino.bin`). */
+export async function findBuildArtifactInCompilationPath(
+  compilationPath: string,
+  fqbn: string,
+  fileName: string,
+): Promise<string | null> {
   const buildDir = join(compilationPath, 'examples', 'Baremetal', 'build')
 
   // Deterministic path first — the canonical layout for the
   // current build's FQBN.
   if (fqbn.length > 0) {
     const fqbnSubDir = fqbn.replaceAll(':', '.')
-    const canonicalPath = join(buildDir, fqbnSubDir, 'Baremetal.ino.hex')
+    const canonicalPath = join(buildDir, fqbnSubDir, fileName)
     try {
       await fs.access(canonicalPath)
       return canonicalPath
@@ -823,17 +890,14 @@ export async function findHexInCompilationPath(compilationPath: string, fqbn: st
     }
   }
 
-  // Safety net: walk the build dir for the first matching .hex.
-  // Reached when the canonical path is absent (FQBN string differs
-  // from the directory arduino-cli produced — observed historically
-  // with cores that mangle the FQBN through aliases).
+  // Safety net: walk the build dir for the first match.
   try {
     const fqbnDirs = await fs.readdir(buildDir)
     for (const fqbnDir of fqbnDirs) {
-      const hexPath = join(buildDir, fqbnDir, 'Baremetal.ino.hex')
+      const artifactPath = join(buildDir, fqbnDir, fileName)
       try {
-        await fs.access(hexPath)
-        return hexPath
+        await fs.access(artifactPath)
+        return artifactPath
       } catch {
         // Try next fqbn dir.
       }
