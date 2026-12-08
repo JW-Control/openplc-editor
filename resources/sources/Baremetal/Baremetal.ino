@@ -154,6 +154,17 @@ void __attribute__((weak)) hardwareService()
 {
 }
 
+#if defined(JWPLC_BASIC)
+// JWPLC (A21): the HAL may replace the project's Modbus RTU settings with the
+// ones edited on the board (NVS "jwcfg"). Called only for the RS-485 port
+// (Serial2), with the project's values; config is the Arduino UART frame
+// (SERIAL_8N1...). Weak no-op default.
+extern "C" void __attribute__((weak)) hardwareSerialConfig(uint32_t *baud, uint32_t *config, uint8_t *slaveId)
+{
+    (void)baud; (void)config; (void)slaveId;
+}
+#endif
+
 // ---------------------------------------------------------------------------
 // Scan cycle delay setup
 // ---------------------------------------------------------------------------
@@ -237,13 +248,27 @@ void setup()
                 {
                     if (pinMask_AOUT[i] == MBSERIAL_TXPIN) pinMask_AOUT[i] = 255;
                 }
-                MBSERIAL_IFACE.begin(MBSERIAL_BAUD);
-                mbconfig_serial_iface(&MBSERIAL_IFACE, MBSERIAL_BAUD, MBSERIAL_TXPIN);
-            #else
-                MBSERIAL_IFACE.begin(MBSERIAL_BAUD);
-                mbconfig_serial_iface(&MBSERIAL_IFACE, MBSERIAL_BAUD, -1);
             #endif
-            modbus.slaveid = MBSERIAL_SLAVE;
+            #if defined(JWPLC_BASIC) && defined(MBSERIAL_IFACE_IS_SERIAL2)
+                // A21: on the board's RS-485 (Serial2) baud, frame and slave id
+                // may come from the board (jwcfg). Not on the default serial:
+                // that one is also the debugger's and keeps the editor's speed.
+                uint32_t mbSerialBaud = MBSERIAL_BAUD;
+                uint32_t mbSerialConfig = SERIAL_8N1;
+                uint8_t mbSerialSlave = MBSERIAL_SLAVE;
+                hardwareSerialConfig(&mbSerialBaud, &mbSerialConfig, &mbSerialSlave);
+                MBSERIAL_IFACE.begin(mbSerialBaud, mbSerialConfig);
+            #else
+                const long mbSerialBaud = MBSERIAL_BAUD;
+                const uint8_t mbSerialSlave = MBSERIAL_SLAVE;
+                MBSERIAL_IFACE.begin(mbSerialBaud);
+            #endif
+            #ifdef MBSERIAL_TXPIN
+                mbconfig_serial_iface(&MBSERIAL_IFACE, mbSerialBaud, MBSERIAL_TXPIN);
+            #else
+                mbconfig_serial_iface(&MBSERIAL_IFACE, mbSerialBaud, -1);
+            #endif
+            modbus.slaveid = mbSerialSlave;
             // Two models, chosen by which UART the project gave Modbus RTU:
             //
             //  - MBSERIAL_SHARES_DEBUG_SERIAL: the RTU port IS the debugger's

@@ -73,6 +73,18 @@ static bool mbtcp_unit_accepted()
 static bool jwplc_net_configured = false;
 static bool jwplc_net_ready = false;
 static void jwplc_net_refresh(void);
+
+// JWPLC (A21): the HAL may replace the project's network with the one edited on
+// the board (NVS "jwcfg") and give the W5500 the board's own MAC when the project
+// sets none. The arguments arrive filled with what the project compiled in;
+// macFromProject says whether `mac` came from the project. Weak no-op default:
+// without a HAL that implements it, the project's network is used as before.
+extern "C" void __attribute__((weak)) hardwareNetConfig(bool macFromProject, uint8_t mac[6], bool *dhcp,
+                                                        uint8_t ip[4], uint8_t dns[4], uint8_t gateway[4],
+                                                        uint8_t subnet[4])
+{
+    (void)macFromProject; (void)mac; (void)dhcp; (void)ip; (void)dns; (void)gateway; (void)subnet;
+}
 #endif
 
 #if defined(OPLC_NET_ENABLED) && defined(MBETH_JWPLC)
@@ -195,20 +207,31 @@ void mbconfig_ethernet_iface(uint8_t *mac, uint8_t *ip, uint8_t *dns, uint8_t *g
             Serial.println("[JWPLC][NET] Starting Ethernet...");
         #endif
 
-            if (ip == NULL)
+            // The project's network, with the same defaults as before, then the
+            // HAL's chance to replace it (board config, board MAC).
+            uint8_t netMac[6];
+            memcpy(netMac, mac != NULL ? mac : defaultMac, sizeof(netMac));
+            bool netDhcp = (ip == NULL);
+            uint8_t netIp[4] = { 0, 0, 0, 0 };
+            if (ip != NULL) memcpy(netIp, ip, 4);
+            uint8_t netDns[4];
+            memcpy(netDns, dns != NULL ? dns : netIp, 4);
+            uint8_t netGateway[4];
+            memcpy(netGateway, gateway != NULL ? gateway : netIp, 4);
+            uint8_t netSubnet[4] = { 255, 255, 255, 0 };
+            if (subnet != NULL) memcpy(netSubnet, subnet, 4);
+            hardwareNetConfig(mac != NULL, netMac, &netDhcp, netIp, netDns, netGateway, netSubnet);
+
+            if (netDhcp)
             {
                 JWPLC_Ethernet.useDHCP();
-                ethOk = JWPLC_Ethernet.begin(mac != NULL ? mac : defaultMac);
+                ethOk = JWPLC_Ethernet.begin(netMac);
             }
             else
             {
-                IPAddress localIp(ip);
-                IPAddress dnsIp = (dns != NULL) ? IPAddress(dns) : localIp;
-                IPAddress gatewayIp = (gateway != NULL) ? IPAddress(gateway) : localIp;
-                IPAddress subnetIp = (subnet != NULL) ? IPAddress(subnet) : IPAddress(255, 255, 255, 0);
-
-                JWPLC_Ethernet.setMac(mac != NULL ? mac : defaultMac);
-                ethOk = JWPLC_Ethernet.begin(localIp, dnsIp, gatewayIp, subnetIp);
+                JWPLC_Ethernet.setMac(netMac);
+                ethOk = JWPLC_Ethernet.begin(IPAddress(netIp), IPAddress(netDns), IPAddress(netGateway),
+                                             IPAddress(netSubnet));
             }
 
             bool hasIp = (JWPLC_Ethernet.localIP() != IPAddress(0, 0, 0, 0));
