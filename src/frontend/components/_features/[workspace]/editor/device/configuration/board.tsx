@@ -5,7 +5,7 @@ import { tr } from '@root/frontend/locales/tr'
 import type { RuntimeProvisioningOperation } from '@root/middleware/shared/ports/runtime-provisioning-port'
 import { useCapabilities, useDevice, usePackages } from '@root/middleware/shared/providers/platform-context'
 import { evaluateVppBackplaneGate, vppGateStateFor } from '@root/middleware/shared/utils/build-gate/vpp-backplane-gate'
-import { isJwplcBasicBoard } from '@root/middleware/shared/utils/jwplc/online-access'
+import { isJwplcBasicBoard, readJwplcOnlineAccess } from '@root/middleware/shared/utils/jwplc/online-access'
 import { resolveTargetCapabilities } from '@root/middleware/shared/utils/target-capabilities'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
@@ -35,7 +35,7 @@ import { Modal, ModalContent, ModalFooter, ModalHeader, ModalTitle } from '../..
 import { DeviceEditorSlot } from '../../../../../_templates/[editors]/device-editor-slot'
 import { DeviceLicenseStatus } from './components/device-license-status'
 import { HmiDesignerLauncher } from './components/hmi-designer-launcher'
-import { JwplcOnlineAccess } from './components/jwplc-online-access'
+import { JwplcNetworkAccess, JwplcUploadInterfaceSelector } from './components/jwplc-online-access'
 import { PinMappingTable } from './components/pin-mapping-table'
 import { RuntimeCommercialLicenseStatus } from './components/runtime-commercial-license-status'
 
@@ -128,6 +128,11 @@ const Board = memo(function () {
           Record<string, unknown> | undefined
         >
       )['modbus_tcp']?.['enabled'] === true,
+  )
+  const jwplcNetworkUpload = useOpenPLCStore(
+    (state) =>
+      isJwplcBasicBoard(currentBoardInfo) &&
+      readJwplcOnlineAccess(state.deviceDefinitions.configuration.vendorScreenData).uploadVia === 'network',
   )
   const connectionStatus = useOpenPLCStore((state) => state.runtimeConnection.connectionStatus)
   const provisioningView = useOpenPLCStore((state) => state.runtimeProvisioning.view)
@@ -741,8 +746,11 @@ const Board = memo(function () {
             </>
           ) : capabilities.hasLocalSerialPorts ? (
             <>
-              {isJwplcBasicBoard(currentBoardInfo) && <JwplcOnlineAccess />}
-              <div id='communication-ports-selector' className='flex w-full items-center justify-start gap-1'>
+              {isJwplcBasicBoard(currentBoardInfo) && <JwplcUploadInterfaceSelector />}
+              <div
+                id='communication-ports-selector'
+                className={cn('flex w-full items-center justify-start gap-1', jwplcNetworkUpload && 'hidden')}
+              >
                 <Label
                   id='communication-ports-selector-label'
                   className='whitespace-pre text-xs text-neutral-950 dark:text-white'
@@ -805,7 +813,7 @@ const Board = memo(function () {
                 status={deviceLinkStatus}
                 onConnect={connectDevice}
                 onDisconnect={disconnectDevice}
-                {...(!isConnected && !communicationPort && !modbusTcpConfigured
+                {...(!isConnected && !communicationPort && !modbusTcpConfigured && !jwplcNetworkUpload
                   ? { blockedReason: 'Select a communication port first' }
                   : {})}
               >
@@ -833,6 +841,11 @@ const Board = memo(function () {
               </DeviceConnectButton>
             </>
           ) : null}
+        </div>
+        <div id='board-preview-container' className='flex w-[360px] flex-shrink-0 flex-col items-start gap-4'>
+          <div className='h-[16rem] w-[20rem] self-center'>
+            <img src={previewImage} alt={tr('Device preview')} className='h-full w-full object-contain' />
+          </div>
           {!isOpenPLCRuntimeTarget(currentBoardInfo) && !isSimulatorTarget(currentBoardInfo) && (
             <div id='board-specs' className='flex w-full flex-col items-start justify-start gap-4'>
               <Label id='board-specs-label' className='w-fit text-xs text-neutral-950 dark:text-white'>
@@ -852,12 +865,12 @@ const Board = memo(function () {
           )}
           {hasHmiDisplay(currentBoardInfo) && <HmiDesignerLauncher boardInfo={currentBoardInfo} />}
         </div>
-        <div id='board-preview-container' className='flex flex-shrink-0 items-start'>
-          <div className='h-[16rem] w-[20rem]'>
-            <img src={previewImage} alt={tr('Device preview')} className='h-full w-full object-contain' />
-          </div>
-        </div>
       </div>
+      {capabilities.hasLocalSerialPorts && isJwplcBasicBoard(currentBoardInfo) && (
+        <div className='mt-6 w-full'>
+          <JwplcNetworkAccess />
+        </div>
+      )}
       {pinDrift && (
         <div
           data-testid='vpp-pin-drift'
