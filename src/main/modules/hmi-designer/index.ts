@@ -4,12 +4,13 @@
  * The Designer (the same web files as the stand-alone .exe), served read-only
  * from 127.0.0.1, appears in two places:
  *
- * - the editor window: the full Designer in a window of its own, to draw the
- *   screen (`desktop.html?host=openplc`);
- * - the "HMI Designer" tab of OpenPLC: a `<webview>` with the cut-down binding
- *   view (`…&view=enlaces`): preview, page tabs, object tree and "Variable PLC".
- *   While the editor window is open the tab is read-only and reloads each time
- *   the window saves.
+ * - the "HMI Designer" tab of OpenPLC (a `<webview>`). With a Designer that has
+ *   `designer-openplc-embedded.js` it holds the whole Designer, compacted
+ *   (`desktop.html?host=openplc&view=editor`), and no window is opened. With an
+ *   older Designer it holds the cut-down binding view (`…&view=enlaces`), read-only
+ *   while the editor window is open and reloaded each time the window saves;
+ * - the editor window (older Designer only): the full Designer in a window of
+ *   its own, to draw the screen (`desktop.html?host=openplc`).
  *
  * Both pages get a preload that exposes:
  *
@@ -71,6 +72,8 @@ const MAX_FILE_BYTES = 8 * 1024 * 1024
 const DESIGNER_PARTITION = 'persist:jwplc-hmi-designer'
 // Files that only exist in a Designer with the flow this host expects.
 const REQUIRED_DESIGNER_FILES = ['desktop.html', 'designer-save-flow.js', 'designer-openplc-host.js']
+// Present in a Designer that edits the whole design inside the tab (`view=editor`).
+const EMBEDDED_EDITOR_FILE = 'designer-openplc-embedded.js'
 const SAVE_ON_QUIT_TIMEOUT_MS = 3000
 const CLOSE_GUARD_TIMEOUT_MS = 2000
 const TAB_RELOAD_DELAY_MS = 400
@@ -146,6 +149,8 @@ class HmiDesignerHost {
   private server: http.Server | null = null
   private baseUrl = ''
   private session: Session | null = null
+  /** The tab holds the full Designer (`view=editor`) and no window is opened. */
+  private embedded = false
   private registered = false
   private serialInstalled = false
   private serialPickerReady = new WeakSet<WebContents>()
@@ -176,7 +181,7 @@ class HmiDesignerHost {
       fromEditor(async (event, args) => {
         const prepared = await this.prepare(event.sender, args as OpenHmiDesignerArgs)
         if (!prepared.ok) return prepared
-        await this.openWindow(event.sender)
+        if (!this.embedded) await this.openWindow(event.sender)
         return { ok: true }
       }),
     )
@@ -411,7 +416,9 @@ class HmiDesignerHost {
     }
     await this.startServer(designer.root)
     this.installSerialSupport()
-    return { ok: true, url: `${this.baseUrl}/desktop.html?host=openplc&view=enlaces` }
+    this.embedded = existsSync(join(designer.root, EMBEDDED_EDITOR_FILE))
+    const view = this.embedded ? 'editor' : 'enlaces'
+    return { ok: true, url: `${this.baseUrl}/desktop.html?host=openplc&view=${view}` }
   }
 
   /** The project's variables changed in the editor: both Designer pages ask for them again. */

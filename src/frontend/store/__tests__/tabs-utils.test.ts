@@ -322,7 +322,7 @@ describe('tabs/utils', () => {
 
     it('creates editor from hmi-designer tab', () => {
       const tab: TabsProps = { name: HMI_DESIGNER_TAB_NAME, elementType: { type: 'hmi-designer' } }
-      expect(CreateEditorObjectFromTab(tab)).toEqual({ type: 'plc-hmi-designer', meta: { name: 'HMI Designer' } })
+      expect(CreateEditorObjectFromTab(tab)).toEqual({ type: 'plc-hmi-designer', meta: { name: 'JW HMI' } })
     })
   })
 

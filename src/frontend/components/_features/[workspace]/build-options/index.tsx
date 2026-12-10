@@ -22,6 +22,8 @@ type BuildOptionsPopoverProps = {
   /** JW: offers «Build and upload with HMI» (boards with the JWPLC display). Null: not offered. Otherwise the reason
    *  it is disabled, or '' when it can be chosen. */
   hmiUploadDisabledReason?: string | null
+  /** JW: description of «Build and upload with HMI»; by default the JW HMI flow. */
+  hmiUploadDescription?: string
   onSelect: (option: BuildOption) => void
 }
 
@@ -67,6 +69,7 @@ export const BuildOptionsPopover = ({
   uploadAvailable,
   uploadDisabledReason,
   hmiUploadDisabledReason = null,
+  hmiUploadDescription,
   onSelect,
 }: BuildOptionsPopoverProps): ReactNode => {
   const [open, setOpen] = useState(false)
@@ -121,7 +124,9 @@ export const BuildOptionsPopover = ({
           {hmiUploadDisabledReason !== null && (
             <OptionRow
               label={tr('Build and upload with HMI')}
-              description={tr('Update the HMI in the HMI Designer first, then upload it with the program.')}
+              description={
+                hmiUploadDescription ?? tr('Update the HMI in the HMI Designer first, then upload it with the program.')
+              }
               disabled={!uploadAvailable || hmiUploadDisabledReason !== ''}
               disabledReason={uploadAvailable ? hmiUploadDisabledReason : uploadDisabledReason}
               onClick={() => choose('build-upload-hmi')}

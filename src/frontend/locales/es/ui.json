@@ -34,7 +34,7 @@
   "HMI in use": "HMI en uso",
   "Insert row above": "Insertar fila arriba",
   "Insert row below": "Insertar fila abajo",
-  "JWPLC screen (HMI Designer)": "Pantalla del JWPLC (HMI Designer)",
+  "JWPLC screen (JW HMI)": "Pantalla del JWPLC (JW HMI)",
   "Manages accounts and does everything an engineer does.": "Administra cuentas y hace todo lo que hace un ingeniero.",
   "Move down": "Bajar",
   "Move up": "Subir",
@@ -42,8 +42,9 @@
   "Only POU, datatype, global variable list, server, remote device or HMI files can be duplicated.": "Solo se pueden duplicar POU, tipos de datos, listas de variables globales, servidores, dispositivos remotos o archivos HMI.",
   "Only POU, datatype, global variable list, server, remote device or HMI files can be renamed.": "Solo se pueden renombrar POU, tipos de datos, listas de variables globales, servidores, dispositivos remotos o archivos HMI.",
   "Only the chosen HMI is built and uploaded with the program.": "Solo se compila y se sube con el programa el HMI elegido.",
-  "Open HMI Designer": "Abrir HMI Designer",
-  "OpenPLC HMI": "HMI de OpenPLC",
+  "Open HMI": "Open HMI",
+  "Open JW HMI": "Abrir JW HMI",
+  "OpenPLC HMI": "Open HMI (HMI de OpenPLC)",
   "POU properties": "Propiedades de la POU",
   "Press «Update HMI» in the HMI Designer: the program and the HMI are uploaded right after.": "Presiona «Actualizar HMI» en el HMI Designer: el programa y el HMI se suben justo después.",
   "Program": "Programa",
@@ -1489,5 +1490,9 @@
   "The project has no project.json on disk.": "El proyecto no tiene project.json en el disco.",
   "JWPLC Sim could not be started: {{reason}}": "No se pudo iniciar JWPLC Sim: {{reason}}",
   "JWPLC Sim": "JWPLC Sim",
-  "{{min}}-{{max}}. Also the Modbus TCP Unit ID (TCP answers 0 and 255 too). Takes effect on the next upload.": "{{min}}-{{max}}. También es el Unit ID de Modbus TCP (por TCP responde además a 0 y 255). Se aplica en la próxima carga."
+  "{{min}}-{{max}}. Also the Modbus TCP Unit ID (TCP answers 0 and 255 too). Takes effect on the next upload.": "{{min}}-{{max}}. También es el Unit ID de Modbus TCP (por TCP responde además a 0 y 255). Se aplica en la próxima carga.",
+  "The Open HMI settings (start screen, local panel, roles and themes) show when «OpenPLC HMI» is the HMI in use.": "La configuración del Open HMI (pantalla de inicio, panel local, roles y temas) aparece al elegir «Open HMI» como HMI en uso.",
+  "The Open HMI has no screens yet: add one under HMI > Open HMI.": "El Open HMI aún no tiene pantallas: agrega una en HMI > Open HMI.",
+  "Open the Open HMI start screen and upload it with the program.": "Abre la pantalla de inicio del Open HMI y la sube junto con el programa.",
+  "Uploading the program with the Open HMI (start screen {{screen}}).": "Subiendo el programa con el Open HMI (pantalla de inicio {{screen}})."
 }

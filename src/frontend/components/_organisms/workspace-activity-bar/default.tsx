@@ -61,6 +61,7 @@ import { getErrorMessage } from '../../../utils/get-error-message'
 import { provisioningMessage } from '../../../utils/runtime-provisioning-messages'
 import { type BuildOption, BuildOptionsPopover } from '../../_features/[workspace]/build-options'
 import { useJwplcHmiTargetSupport } from '../../_features/[workspace]/editor/hmi/jwplc-hmi-target-panel'
+import { openOpenHmiStartScreen } from '../../_features/[workspace]/editor/hmi/open-hmi-tab'
 import { openHmiDesignerTab } from '../../_features/[workspace]/editor/hmi-designer'
 import { BuildLibraryButton } from '../../_molecules/workspace-activity-bar/default/build-library'
 import { ChatButton } from '../../_molecules/workspace-activity-bar/default/chat'
@@ -529,10 +530,26 @@ export const DefaultWorkspaceActivityBar = ({ zoom }: DefaultWorkspaceActivityBa
   const handleBuildRef = useRef(handleBuild)
   handleBuildRef.current = handleBuild
 
-  /** JW: upload with the JWPLC screen. Opens the HMI Designer and uploads once «Update HMI» writes its header. */
+  /**
+   * JW: upload with the HMI in use. JW HMI: opens the Designer and uploads once «Update HMI» writes its header.
+   * Open HMI: opens its start screen and uploads right away.
+   */
   const handleBuildWithHmi = () => {
     pendingHmiUploadRef.current?.()
     pendingHmiUploadRef.current = null
+    if (jwplcHmiTarget === 'openplc') {
+      const screen = openOpenHmiStartScreen(store)
+      if (screen === null) {
+        addLog({ level: 'warning', message: tr('The Open HMI has no screens yet: add one under HMI > Open HMI.') })
+        return
+      }
+      addLog({
+        level: 'info',
+        message: tr('Uploading the program with the Open HMI (start screen {{screen}}).', { screen }),
+      })
+      void handleBuild({ compileOnly: false, cleanBuild: false, includeHmi: true })
+      return
+    }
     const onHeaderWritten = device.onHmiDesignerHeaderWritten?.bind(device)
     if (jwplcHmiTarget !== 'jwplc-screen' || onHeaderWritten === undefined) {
       void handleBuild({ compileOnly: false, cleanBuild: false, includeHmi: true })
@@ -1175,6 +1192,11 @@ export const DefaultWorkspaceActivityBar = ({ zoom }: DefaultWorkspaceActivityBa
             })()}
             uploadDisabledReason={uploadRefusal ?? 'must be connected to the device to upload'}
             hmiUploadDisabledReason={offerHmiUpload ? '' : null}
+            hmiUploadDescription={
+              jwplcHmiTarget === 'openplc'
+                ? tr('Open the Open HMI start screen and upload it with the program.')
+                : undefined
+            }
             onSelect={(option: BuildOption) => {
               const includeHmi = offerHmiUpload ? false : undefined
               switch (option) {

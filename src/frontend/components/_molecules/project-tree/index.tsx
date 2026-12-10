@@ -1,7 +1,6 @@
 import * as Popover from '@radix-ui/react-popover'
 import { tr } from '@root/frontend/locales/tr'
-import { Monitor } from 'lucide-react'
-import { ComponentPropsWithoutRef, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Children, ComponentPropsWithoutRef, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { ArrowIcon } from '../../../assets/icons/interface/Arrow'
 import { CloseIcon } from '../../../assets/icons/interface/Close'
@@ -23,6 +22,7 @@ import { GlobalVariableListIcon } from '../../../assets/icons/project/GlobalVari
 import { HmiScreenIcon } from '../../../assets/icons/project/HmiScreen'
 import { HmiWidgetIcon } from '../../../assets/icons/project/HmiWidget'
 import { ILIcon } from '../../../assets/icons/project/IL'
+import { JwHmiIcon } from '../../../assets/icons/project/JwHmi'
 import { LDIcon } from '../../../assets/icons/project/LD'
 import { LibraryManifestIcon } from '../../../assets/icons/project/LibraryManifest'
 import { OrchestratorIcon } from '../../../assets/icons/project/Orchestrator'
@@ -253,6 +253,45 @@ const ProjectTreeNestedBranch = ({ nestedBranchTarget, children, ...res }: IProj
           </ul>
         </div>
       )}
+    </li>
+  )
+}
+
+type IProjectTreeSubBranchProps = ComponentPropsWithoutRef<'li'> & {
+  label: string
+  icon: ReactNode
+  children?: ReactNode
+}
+
+/** JW: a folder inside a branch (HMI > Open HMI), open by default; its children are indented one step. */
+const ProjectTreeSubBranch = ({ label, icon, children, ...res }: IProjectTreeSubBranchProps) => {
+  const [isOpen, setIsOpen] = useState(true)
+  const hasChildren = Children.toArray(children).length > 0
+  return (
+    <li aria-expanded={isOpen} className='cursor-default' {...res}>
+      <div
+        className='flex w-full cursor-pointer flex-row items-center py-1 pl-[36px] hover:bg-slate-50 dark:hover:bg-neutral-900'
+        onClick={hasChildren ? () => setIsOpen(!isOpen) : undefined}
+      >
+        {hasChildren ? (
+          <ArrowIcon
+            direction='right'
+            className={cn('mr-[6px] h-4 w-4 stroke-brand-light transition-all', isOpen && 'rotate-270 stroke-brand')}
+          />
+        ) : (
+          <div className='w-[22px]' />
+        )}
+        {icon}
+        <span
+          className={cn(
+            'ml-1 truncate font-caption text-xs font-normal text-neutral-850 dark:text-neutral-300',
+            isOpen && hasChildren && 'font-medium text-neutral-1000 dark:text-white',
+          )}
+        >
+          {label}
+        </span>
+      </div>
+      {hasChildren && isOpen && <ul className='list-none p-0 pl-4'>{children}</ul>}
     </li>
   )
 }
@@ -523,11 +562,7 @@ const LeafSources = {
   server: { LeafIcon: ServerIcon },
   remoteDevice: { LeafIcon: RemoteDeviceIcon },
   vendorScreen: { LeafIcon: ConfigIcon },
-  hmiDesigner: {
-    LeafIcon: ({ className }: { className?: string }) => (
-      <Monitor className={`h-5 w-5 text-[#0464FB] ${className ?? ''}`} />
-    ),
-  },
+  hmiDesigner: { LeafIcon: JwHmiIcon },
   ethercatDevice: { LeafIcon: DeviceTransferIcon },
   // A recognized CiA 402 SoftMotion drive gets a distinct rotary-axis icon so
   // it reads as an axis (usable in MC_* blocks), not a plain EtherCAT slave.
@@ -1012,4 +1047,11 @@ const ProjectTreeLeaf = ({
   )
 }
 
-export { ProjectTreeBranch, ProjectTreeExpandableLeaf, ProjectTreeLeaf, ProjectTreeNestedBranch, ProjectTreeRoot }
+export {
+  ProjectTreeBranch,
+  ProjectTreeExpandableLeaf,
+  ProjectTreeLeaf,
+  ProjectTreeNestedBranch,
+  ProjectTreeRoot,
+  ProjectTreeSubBranch,
+}

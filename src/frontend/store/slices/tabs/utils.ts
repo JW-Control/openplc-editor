@@ -128,7 +128,7 @@ const CreateVendorScreenEditor = (name: string, screenName: string): EditorModel
 })
 
 /** Canonical tab name of the JWPLC HMI Designer tab (also its file-slice key). */
-const HMI_DESIGNER_TAB_NAME = 'HMI Designer'
+const HMI_DESIGNER_TAB_NAME = 'JW HMI'
 
 const CreateHmiDesignerEditor = (name = HMI_DESIGNER_TAB_NAME): EditorModel => ({
   type: 'plc-hmi-designer',

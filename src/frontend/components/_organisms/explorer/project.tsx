@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import { projectCapabilities } from '../../../../middleware/shared/ports/types'
 import { useCapabilities, useProject } from '../../../../middleware/shared/providers'
 import { FolderIcon } from '../../../assets/icons/interface/Folder'
+import { HmiScreenIcon } from '../../../assets/icons/project/HmiScreen'
 import { useIsEditingLocked } from '../../../hooks/use-editing-lock'
 import { useTargetCapabilities } from '../../../hooks/use-target-capabilities'
 import { useOpenPLCStore, useOpenPLCStoreApi } from '../../../store'
@@ -25,6 +26,7 @@ import {
   ProjectTreeExpandableLeaf,
   ProjectTreeLeaf,
   ProjectTreeRoot,
+  ProjectTreeSubBranch,
 } from '../../_molecules/project-tree'
 
 type PouLeafLang = 'il' | 'st' | 'ld' | 'sfc' | 'fbd' | 'python' | 'cpp'
@@ -547,7 +549,7 @@ const Project = () => {
                   onClick={() => openHmiSettings()}
                 />
               )}
-              {/* JW: the JWPLC HMI Designer (boards with the JWPLC display), next to HMI Settings. */}
+              {/* JW: the JW HMI (JWPLC display, JW HMI Designer), next to HMI Settings. */}
               {showJwplcHmiDesigner && (
                 <ProjectTreeLeaf
                   key='hmi-designer'
@@ -557,38 +559,41 @@ const Project = () => {
                   onClick={() => openHmiDesignerTab(store)}
                 />
               )}
-              {(projectCaps.hasHmi ? (hmi?.screens ?? []) : []).map((screen) => (
-                <ProjectTreeLeaf
-                  key={`screen-${screen.name}`}
-                  leafLang='hmiScreen'
-                  leafType='hmi-screen'
-                  label={screen.name}
-                  highlightQuery={searchQuery}
-                  onClick={() =>
-                    handleCreateTab({
-                      name: screen.name,
-                      path: `/hmi/${screen.name}`,
-                      elementType: { type: 'hmi-screen' },
-                    })
-                  }
-                />
-              ))}
-              {(hmi?.widgets ?? []).map((widget) => (
-                <ProjectTreeLeaf
-                  key={`widget-${widget.name}`}
-                  leafLang='hmiWidget'
-                  leafType='hmi-widget'
-                  label={widget.name}
-                  highlightQuery={searchQuery}
-                  onClick={() =>
-                    handleCreateTab({
-                      name: widget.name,
-                      path: `/hmi/widgets/${widget.name}`,
-                      elementType: { type: 'hmi-widget' },
-                    })
-                  }
-                />
-              ))}
+              {/* JW: the OpenPLC HMI (screens in ST and widget blocks), apart from the JW HMI. */}
+              <ProjectTreeSubBranch label={tr('Open HMI')} icon={<HmiScreenIcon size='sm' />}>
+                {(projectCaps.hasHmi ? (hmi?.screens ?? []) : []).map((screen) => (
+                  <ProjectTreeLeaf
+                    key={`screen-${screen.name}`}
+                    leafLang='hmiScreen'
+                    leafType='hmi-screen'
+                    label={screen.name}
+                    highlightQuery={searchQuery}
+                    onClick={() =>
+                      handleCreateTab({
+                        name: screen.name,
+                        path: `/hmi/${screen.name}`,
+                        elementType: { type: 'hmi-screen' },
+                      })
+                    }
+                  />
+                ))}
+                {(hmi?.widgets ?? []).map((widget) => (
+                  <ProjectTreeLeaf
+                    key={`widget-${widget.name}`}
+                    leafLang='hmiWidget'
+                    leafType='hmi-widget'
+                    label={widget.name}
+                    highlightQuery={searchQuery}
+                    onClick={() =>
+                      handleCreateTab({
+                        name: widget.name,
+                        path: `/hmi/widgets/${widget.name}`,
+                        elementType: { type: 'hmi-widget' },
+                      })
+                    }
+                  />
+                ))}
+              </ProjectTreeSubBranch>
             </ProjectTreeBranch>
           )}
 
