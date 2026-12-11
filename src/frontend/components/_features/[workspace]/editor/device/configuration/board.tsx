@@ -4,8 +4,20 @@ import { describeMissingVppPackage, type VppPackagePin } from '@root/backend/sha
 import { tr } from '@root/frontend/locales/tr'
 import type { RuntimeProvisioningOperation } from '@root/middleware/shared/ports/runtime-provisioning-port'
 import { useCapabilities, useDevice, usePackages } from '@root/middleware/shared/providers/platform-context'
-import { evaluateVppBackplaneGate, vppGateStateFor } from '@root/middleware/shared/utils/build-gate/vpp-backplane-gate'
+import type { BoardPictures } from '@root/middleware/shared/utils/board-hardware/board-pictures'
+import {
+  evaluateVppBackplaneGate,
+  isVppPackageLoadRefusal,
+  vppGateStateFor,
+} from '@root/middleware/shared/utils/build-gate/vpp-backplane-gate'
 import { isJwplcBasicBoard, readJwplcOnlineAccess } from '@root/middleware/shared/utils/jwplc/online-access'
+import {
+  canHostModbusMaster,
+  devicesBaremetalCannotRun,
+  isModbusRemoteDevice,
+  quotedList,
+  resolveModbusMasterProfile,
+} from '@root/middleware/shared/utils/modbus-master-profile'
 import { resolveTargetCapabilities } from '@root/middleware/shared/utils/target-capabilities'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
@@ -18,14 +30,16 @@ import { useDeviceLicense } from '../../../../../../hooks/use-device-license'
 import { useRuntimeCommercialLicense } from '../../../../../../hooks/use-runtime-commercial-license'
 import { useRuntimeConnect } from '../../../../../../hooks/use-runtime-connect'
 import { boardSelectors, pinSelectors } from '../../../../../../hooks/use-store-selectors'
+import { useTargetPicture } from '../../../../../../hooks/use-target-picture'
+import { useVppTargetLoadState } from '../../../../../../hooks/use-vpp-target-load-state'
 import { reopenProvisioningDialog } from '../../../../../../services/runtime-provisioning'
 import { useOpenPLCStore, useOpenPLCStoreApi } from '../../../../../../store'
 import type { ConnectionStatus, RuntimeConnection } from '../../../../../../store/slices/device/types'
 import type { RuntimeProvisioningView } from '../../../../../../store/slices/runtime-provisioning/types'
 import { cn } from '../../../../../../utils/cn'
 import { isEthernetUploadTarget, isOpenPLCRuntimeTarget, isSimulatorTarget } from '../../../../../../utils/device'
-import { explainLicenseOutcome } from '../../../../../../utils/license-outcome-dialog'
 import { serialPortDisplay } from '../../../../../../utils/serial-port-label'
+import { targetScreenFor, targetScreenLeafName } from '../../../../../../utils/target-screen'
 import { DropdownSearchInput } from '../../../../../_atoms/dropdown-search-input'
 import { Label } from '../../../../../_atoms/label'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '../../../../../_atoms/select'
@@ -50,6 +64,7 @@ const RUNNING_OPERATION_LABELS: Record<RuntimeProvisioningOperation, string> = {
 }
 
 const PREPARING_RUNTIME_LABEL = 'Preparing runtime...'
+const UNKNOWN_BOARD_PICTURES: BoardPictures = { preview: 'generic.png' }
 const SHOW_RESULT_LABEL = 'Show result'
 
 function runtimeProvisioningActivity(
@@ -81,6 +96,7 @@ const Board = memo(function () {
   const capabilities = useCapabilities()
   const device = useDevice()
   const packages = usePackages()
+  const targetLoadState = useVppTargetLoadState()
 
   const {
     deviceAvailableOptions: { availableBoards },
@@ -114,7 +130,7 @@ const Board = memo(function () {
     status: deviceLinkStatus,
   } = useDeviceConnect(currentBoardInfo)
 
-  const licensing = useDeviceLicense(currentBoardInfo, { ownsWatch: true })
+  const licensing = useDeviceLicense(currentBoardInfo)
   const runtimeLicense = useRuntimeCommercialLicense()
 
   const pinMappingEnabled = resolveTargetCapabilities(currentBoardInfo).pinMapping
@@ -148,15 +164,19 @@ const Board = memo(function () {
   )
 
   const [isPressed, setIsPressed] = useState(false)
-  const [previewImage, setPreviewImage] = useState('')
   const [pinDrift, setPinDrift] = useState<string | null>(null)
   const [formattedBoardState, setFormattedBoardState] = useState('')
   const [showPythonWarning, setShowPythonWarning] = useState(false)
   const [unsupportedBlocksLabel, setUnsupportedBlocksLabel] = useState('Python')
   const [showV4FeaturesWarning, setShowV4FeaturesWarning] = useState(false)
-  const [v4FeaturesAffected, setV4FeaturesAffected] = useState<{ hasServers: boolean; hasRemoteDevices: boolean }>({
+  const [v4FeaturesAffected, setV4FeaturesAffected] = useState<{
+    hasServers: boolean
+    hasRemoteDevices: boolean
+    refusedDevices: string[]
+  }>({
     hasServers: false,
     hasRemoteDevices: false,
+    refusedDevices: [],
   })
   const [pendingBoardChange, setPendingBoardChange] = useState<{ board: string; formattedBoard: string } | null>(null)
 
@@ -227,6 +247,16 @@ const Board = memo(function () {
   }, [])
 
   const boardIsUnavailable = deviceBoard !== '' && currentBoardInfo === undefined
+  const unavailableBoardGate = evaluateVppBackplaneGate(
+    vppGateStateFor({
+      board: undefined,
+      boardName: deviceBoard,
+      target: selectedDevice,
+      vplcProvidesVendorBoards: capabilities.hasOrchestratorDevices,
+      packageScreen: targetScreenLeafName(targetScreenFor(capabilities)),
+      targetLoadStatus: targetLoadState.status,
+    }),
+  )
   useEffect(() => {
     if (boardIsUnavailable) setFormattedBoardState(deviceBoard)
   }, [boardIsUnavailable, deviceBoard])
@@ -251,14 +281,7 @@ const Board = memo(function () {
     scrollToSelectedOption(communicationSelectRef, communicationSelectIsOpen)
   }, [communicationSelectIsOpen])
 
-  useEffect(() => {
-    const fetchPreviewImage = async () => {
-      const boardInfos = availableBoards.get(deviceBoard)
-      const imagePath = await device.getPreviewImage(boardInfos?.preview || 'generic.png', boardInfos?.vpp?.packagePath)
-      setPreviewImage(imagePath)
-    }
-    void fetchPreviewImage()
-  }, [deviceBoard, device, availableBoards])
+  const targetPicture = useTargetPicture(currentBoardInfo ?? UNKNOWN_BOARD_PICTURES, currentBoardInfo?.vpp?.packagePath)
 
   const vppPackageId = availableBoards.get(deviceBoard)?.vpp?.packageId
   const targetVpp = selectedDevice?.vpp
@@ -368,16 +391,23 @@ const Board = memo(function () {
       }
 
       const hasServers = servers && servers.length > 0
-      const hasRemoteDevices = remoteDevices && remoteDevices.length > 0
       const targetCantHostServers = !targetCaps.modbusTcpServer && !targetCaps.opcuaServer && !targetCaps.s7Server
-      const targetCantHostRemoteIo = !targetCaps.modbusTcpRemote && !targetCaps.ethercat
+      const targetMasterProfile = resolveModbusMasterProfile(targetBoardInfo, targetCaps)
+      const targetHostsMaster = canHostModbusMaster(targetMasterProfile)
+      const refusedDevices = devicesBaremetalCannotRun(remoteDevices ?? [], targetMasterProfile, {
+        serialPorts: targetBoardInfo?.serialPorts,
+      })
 
       const losingServers = hasServers && targetCantHostServers
-      const losingRemoteIo = hasRemoteDevices && targetCantHostRemoteIo
+      const losingRemoteIo = (remoteDevices ?? []).some(
+        (device) =>
+          !refusedDevices.includes(device.name) &&
+          (isModbusRemoteDevice(device) ? !targetHostsMaster : !targetCaps.ethercat),
+      )
 
-      if (losingServers || losingRemoteIo) {
+      if (losingServers || losingRemoteIo || refusedDevices.length > 0) {
         setPendingBoardChange({ board: normalizedBoard, formattedBoard: board })
-        setV4FeaturesAffected({ hasServers: !!losingServers, hasRemoteDevices: !!losingRemoteIo })
+        setV4FeaturesAffected({ hasServers: !!losingServers, hasRemoteDevices: !!losingRemoteIo, refusedDevices })
         setShowV4FeaturesWarning(true)
         return
       }
@@ -405,47 +435,6 @@ const Board = memo(function () {
     () => runtimeProvisioningActivity(provisioningView, connectionStatus, () => reopenProvisioningDialog(store)),
     [provisioningView, connectionStatus, store],
   )
-
-  const runtimeLicenseSettledForRef = useRef<string | null>(null)
-  useEffect(() => {
-    if (!isOpenPLCRuntimeTarget(currentBoardInfo) || !licensing.isLicensable) return
-    if (!device.refreshLicense) return
-    if (connectionStatus !== 'connected' || deviceLinkStatus !== 'connected') {
-      runtimeLicenseSettledForRef.current = null
-      return
-    }
-    if (runtimeLicenseSettledForRef.current === deviceBoard) return
-    runtimeLicenseSettledForRef.current = deviceBoard
-    let cancelled = false
-    void licensing.refresh().then((report) => {
-      if (cancelled || !report) return
-      explainLicenseOutcome(report, {
-        openModal,
-        buy: licensing.buy,
-        quietCheckFailed: true,
-        retry: async () => {
-          const next = await licensing.refresh()
-          if (next && !cancelled) {
-            explainLicenseOutcome(next, { openModal, buy: licensing.buy })
-          }
-        },
-      })
-    })
-    return () => {
-      cancelled = true
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    connectionStatus,
-    deviceLinkStatus,
-    currentBoardInfo,
-    deviceBoard,
-    device.refreshLicense,
-    licensing.isLicensable,
-    licensing.refresh,
-    licensing.buy,
-    openModal,
-  ])
 
   return (
     <DeviceEditorSlot>
@@ -503,16 +492,11 @@ const Board = memo(function () {
                         {deviceBoard}
                       </span>
                       <span className='font-caption text-[10px] leading-snug text-neutral-500 dark:text-neutral-400'>
-                        {evaluateVppBackplaneGate(
-                          vppGateStateFor({
-                            board: undefined,
-                            boardName: deviceBoard,
-                            target: selectedDevice,
-                            vplcProvidesVendorBoards: capabilities.hasOrchestratorDevices,
-                          }),
-                        ).kind === 'refuse'
-                          ? 'Not available on the selected vPLC. Select a vPLC created with the package this board comes from.'
-                          : 'Not available. The package this board comes from is not installed.'}
+                        {unavailableBoardGate.kind === 'allow'
+                          ? 'Not available. The package this board comes from is not installed.'
+                          : isVppPackageLoadRefusal(unavailableBoardGate.reason)
+                            ? `Not available: ${unavailableBoardGate.reason}`
+                            : 'Not available on the selected vPLC. Select a vPLC created with the package this board comes from.'}
                       </span>
                     </span>
                   </SelectItem>
@@ -535,6 +519,8 @@ const Board = memo(function () {
                             board: data,
                             target: selectedDevice,
                             vplcProvidesVendorBoards: capabilities.hasOrchestratorDevices,
+                            packageScreen: targetScreenLeafName(targetScreenFor(capabilities)),
+                            targetLoadStatus: targetLoadState.status,
                           }),
                         )
                         const refusal = gate.kind === 'refuse' ? gate.reason : null
@@ -844,7 +830,12 @@ const Board = memo(function () {
         </div>
         <div id='board-preview-container' className='flex w-[360px] flex-shrink-0 flex-col items-start gap-4'>
           <div className='h-[16rem] w-[20rem] self-center'>
-            <img src={previewImage} alt={tr('Device preview')} className='h-full w-full object-contain' />
+            <img
+              src={targetPicture.src}
+              alt={tr('Device preview')}
+              className='h-full w-full object-contain'
+              onError={targetPicture.onError}
+            />
           </div>
           {!isOpenPLCRuntimeTarget(currentBoardInfo) && !isSimulatorTarget(currentBoardInfo) && (
             <div id='board-specs' className='flex w-full flex-col items-start justify-start gap-4'>
@@ -987,40 +978,51 @@ const Board = memo(function () {
         <ModalContent className='h-fit w-[500px]'>
           <ModalHeader>
             <ModalTitle>
-              {v4FeaturesAffected.hasServers && v4FeaturesAffected.hasRemoteDevices
-                ? 'Modbus Server and Remote IO Not Supported'
-                : v4FeaturesAffected.hasServers
-                  ? 'Modbus Server Not Supported'
-                  : 'Remote IO Not Supported'}
+              {v4FeaturesAffected.refusedDevices.length > 0
+                ? v4FeaturesAffected.hasServers
+                  ? 'Modbus Server and Remote Devices Not Supported'
+                  : 'Remote Devices Not Supported'
+                : v4FeaturesAffected.hasServers && v4FeaturesAffected.hasRemoteDevices
+                  ? 'Modbus Server and Remote IO Not Supported'
+                  : v4FeaturesAffected.hasServers
+                    ? 'Modbus Server Not Supported'
+                    : 'Remote IO Not Supported'}
             </ModalTitle>
           </ModalHeader>
           <div className='flex flex-col gap-4'>
-            <p className='text-sm text-neutral-700 dark:text-neutral-300'>
-              {tr('The selected target ({{board}}) does not support {{features}}.', {
-                board: pendingBoardChange?.formattedBoard ?? '',
-                features:
-                  v4FeaturesAffected.hasServers && v4FeaturesAffected.hasRemoteDevices
-                    ? tr('Modbus Server and Remote IO configurations')
+            {(v4FeaturesAffected.hasServers || v4FeaturesAffected.hasRemoteDevices) && (
+              <>
+                <p className='text-sm text-neutral-700 dark:text-neutral-300'>
+                  {tr('The selected target ({{board}}) does not support {{features}}.', {
+                    board: pendingBoardChange?.formattedBoard ?? '',
+                    features:
+                      v4FeaturesAffected.hasServers && v4FeaturesAffected.hasRemoteDevices
+                        ? tr('Modbus Server and Remote IO configurations')
+                        : v4FeaturesAffected.hasServers
+                          ? tr('Modbus Server configuration')
+                          : tr('Remote IO configuration'),
+                  })}
+                </p>
+                <p className='text-sm text-neutral-700 dark:text-neutral-300'>
+                  Your project contains{' '}
+                  {v4FeaturesAffected.hasServers && v4FeaturesAffected.hasRemoteDevices
+                    ? 'Modbus Server and Remote IO configurations that will be disabled'
                     : v4FeaturesAffected.hasServers
-                      ? tr('Modbus Server configuration')
-                      : tr('Remote IO configuration'),
-              })}
-            </p>
-            <p className='text-sm text-neutral-700 dark:text-neutral-300'>
-              Your project contains{' '}
-              {v4FeaturesAffected.hasServers && v4FeaturesAffected.hasRemoteDevices
-                ? 'Modbus Server and Remote IO configurations that will be disabled'
-                : v4FeaturesAffected.hasServers
-                  ? 'Modbus Server configurations that will be disabled'
-                  : 'Remote IO configurations that will be disabled'}{' '}
-              during compilation on this target.{' '}
-              {v4FeaturesAffected.hasServers && v4FeaturesAffected.hasRemoteDevices
-                ? 'Modbus Server and Remote IO are'
-                : v4FeaturesAffected.hasServers
-                  ? 'Modbus Server is'
-                  : 'Remote IO is'}{' '}
-              only supported on OpenPLC Runtime v4.
-            </p>
+                      ? 'Modbus Server configurations that will be disabled'
+                      : 'Remote IO configurations that will be disabled'}{' '}
+                  during compilation on this target.
+                  {v4FeaturesAffected.hasServers ? ' Modbus Server is only supported on OpenPLC Runtime v4.' : null}
+                </p>
+              </>
+            )}
+            {v4FeaturesAffected.refusedDevices.length > 0 && (
+              <p className='text-sm text-neutral-700 dark:text-neutral-300'>
+                The selected target ({pendingBoardChange?.formattedBoard}) cannot run the remote{' '}
+                {v4FeaturesAffected.refusedDevices.length === 1 ? 'device' : 'devices'}{' '}
+                {quotedList(v4FeaturesAffected.refusedDevices)}. Remote devices the target cannot run stay in the
+                project, and the build will be refused until they are fixed or removed.
+              </p>
+            )}
           </div>
           <ModalFooter className='flex justify-end gap-2'>
             <button

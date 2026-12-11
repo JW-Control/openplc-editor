@@ -1019,6 +1019,7 @@
   "Remote Device": "Dispositivo remoto",
   "Remote device \"{{name}}\" was successfully deleted.": "El dispositivo remoto \"{{name}}\" se eliminó correctamente.",
   "Remote device configuration is available for OpenPLC Runtime v4, Simulator and JWPLC targets.": "La configuración de dispositivos remotos está disponible para OpenPLC Runtime v4, el simulador y los destinos JWPLC.",
+  "Remote devices are not available on the current target.": "Los dispositivos remotos no están disponibles en el destino actual.",
   "Remote device created successfully": "Dispositivo remoto creado",
   "Remote device deleted success!": "¡Dispositivo remoto eliminado!",
   "Remote device not created": "No se creó el dispositivo remoto",

@@ -6,11 +6,13 @@ import { Dispatch, ReactNode, SetStateAction, useState } from 'react'
 import { Controller, SubmitHandler, useForm } from 'react-hook-form'
 
 import { isLibraryProject } from '../../../../../../middleware/shared/ports/types'
+import { canHostModbusMaster } from '../../../../../../middleware/shared/utils/modbus-master-profile'
 import { resolveModbusServerProfile } from '../../../../../../middleware/shared/utils/modbus-server-profile'
 import { resolveTargetCapabilities } from '../../../../../../middleware/shared/utils/target-capabilities'
 import { ArrowIcon } from '../../../../../assets/icons/interface/Arrow'
 import { DatatypeDerivationSources } from '../../../../../data/sources/data-type'
 import { CreatePouSources, PouLanguageSources } from '../../../../../data/sources/POU'
+import { useModbusMasterProfile } from '../../../../../hooks/use-modbus-master-profile'
 import { useOpenPLCStore } from '../../../../../store'
 import { cn } from '../../../../../utils/cn'
 import {
@@ -181,9 +183,6 @@ const ElementCard = (props: ElementCardProps): ReactNode => {
   const isArduinoTarget = checkIsArduinoTarget(currentBoardInfo)
   const isSimulator = isSimulatorTarget(currentBoardInfo)
   const isRuntimeV4 = isOpenPLCRuntimeV4Target(deviceBoard, currentBoardInfo)
-  const boardInfoText = currentBoardInfo ? JSON.stringify(currentBoardInfo).toLowerCase() : ''
-  const isJwplcTarget = deviceBoard.toLowerCase().includes('jwplc') || boardInfoText.includes('jwplc')
-  const supportsRemoteDevices = isRuntimeV4 || isSimulator || isJwplcTarget
 
   // Since 4.3.0 a baremetal board's Modbus is an ordinary `PLCServer`, so the
   // "+" flow asks for a name and a protocol on every target alike. What the
@@ -202,6 +201,17 @@ const ElementCard = (props: ElementCardProps): ReactNode => {
       (protocol.value === 'modbus-tcp' && !targetServesModbus) ||
       (protocol.value === 's7comm' && !targetCaps.s7Server) ||
       (protocol.value === 'opcua' && !targetCaps.opcuaServer)
+    return unsupported ? { ...protocol, disabled: true } : protocol
+  })
+
+  const masterProfile = useModbusMasterProfile()
+  const targetHostsModbusMaster = canHostModbusMaster(masterProfile)
+  const targetHostsRemoteDevices = targetHostsModbusMaster || targetCaps.ethercat
+  const remoteDeviceProtocolOptions = RemoteDeviceProtocolSources.map((protocol) => {
+    if (protocol.disabled) return protocol
+    const unsupported =
+      (protocol.value === 'modbus-tcp' && !targetHostsModbusMaster) ||
+      (protocol.value === 'ethercat' && !targetCaps.ethercat)
     return unsupported ? { ...protocol, disabled: true } : protocol
   })
 
@@ -338,6 +348,7 @@ const ElementCard = (props: ElementCardProps): ReactNode => {
       <Popover.Trigger
         onMouseEnter={handleMouseEnter}
         id={`create-${target}-trigger`}
+        data-testid={`create-${target}`}
         className='group rounded-md focus:bg-neutral-100 dark:focus:bg-neutral-900'
       >
         <div
@@ -754,15 +765,13 @@ const ElementCard = (props: ElementCardProps): ReactNode => {
                   </div>
                   <div className='h-[1px] w-full bg-neutral-200 dark:!bg-neutral-850' />
                 </div>
-                {!supportsRemoteDevices ? (
+                {!targetHostsRemoteDevices ? (
                   <div className='flex flex-col gap-2 py-2'>
-                    <p className='text-sm text-neutral-700 dark:text-neutral-300'>
-                      {tr(
-                        'Remote device configuration is available for OpenPLC Runtime v4, Simulator and JWPLC targets.',
-                      )}
-                    </p>
-                    <p className='text-xs text-neutral-500 dark:text-neutral-400'>
-                      {tr('Please select a compatible target in the Device Configuration to enable this feature.')}
+                    <p
+                      data-testid='remote-device-unavailable'
+                      className='text-sm text-neutral-700 dark:text-neutral-300'
+                    >
+                      {tr('Remote devices are not available on the current target.')}
                     </p>
                   </div>
                 ) : (
@@ -829,7 +838,7 @@ const ElementCard = (props: ElementCardProps): ReactNode => {
                                   align='center'
                                   side='bottom'
                                 >
-                                  {RemoteDeviceProtocolSources.map((protocol) => {
+                                  {remoteDeviceProtocolOptions.map((protocol) => {
                                     return (
                                       <SelectItem
                                         key={protocol.value}

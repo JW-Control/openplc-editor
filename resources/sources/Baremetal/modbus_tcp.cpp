@@ -8,6 +8,7 @@ modbus_tcp.cpp - Modbus TCP transport (Ethernet / WiFi / ESP ETH)
 
 #include "modbus_tcp.h"
 #include "modbus_pdu.h"   // process_mbpacket
+#include "modbus_master_config.h"
 
 // JWPLC: Unit ID que atiende el servidor TCP. Con MBTCP_SLAVE definido (el
 // editor lo emite con el Slave ID del servidor) responde a ese id, a 0 y a 255
@@ -315,6 +316,9 @@ void mbconfig_ethernet_iface(uint8_t *mac, uint8_t *ip, uint8_t *dns, uint8_t *g
             }
         #endif
         WiFi.begin(MBTCP_SSID, MBTCP_PWD);
+        #if defined(BOARD_ESP32) && MB_MASTER_TCP_ENABLED
+            WiFi.setSleep(false);
+        #endif
         int num_tries = 0;
         while (WiFi.status() != WL_CONNECTED)
         {

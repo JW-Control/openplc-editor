@@ -31,6 +31,7 @@ import {
   useRuntime,
   useSimulator,
 } from '../../../../middleware/shared/providers'
+import { usePackages, useRuntimeProvisioning } from '../../../../middleware/shared/providers/platform-context'
 import { StopIcon } from '../../../assets/icons/interface/Stop'
 import { useDeviceConnect } from '../../../hooks/use-device-connect'
 import { useRuntimeConnect } from '../../../hooks/use-runtime-connect'
@@ -42,6 +43,7 @@ import {
   type DebugSessionOutcome,
   SESSION_OPEN_TIMEOUT_MS,
 } from '../../../services/await-debug-session'
+import { connectRuntimeAndWait } from '../../../services/connect-runtime-and-wait'
 import {
   buildDeviceResolverContext,
   describeConnectTarget,
@@ -49,6 +51,7 @@ import {
   showDeviceInput,
 } from '../../../services/device-link-resolution'
 import { refreshRuntimeAccount } from '../../../services/runtime-account'
+import { isRuntimeTargetSelected } from '../../../services/runtime-target'
 import { executeSaveProject } from '../../../services/save-actions'
 import { type OpenPLCStore, useOpenPLCStore, useOpenPLCStoreApi } from '../../../store'
 import type { RuntimeConnection } from '../../../store/slices/device/types'
@@ -59,6 +62,7 @@ import { onDeviceFlashRequest } from '../../../utils/device-connect-events'
 import { buildTypeContext } from '../../../utils/generate-iec-string-to-variables'
 import { getErrorMessage } from '../../../utils/get-error-message'
 import { provisioningMessage } from '../../../utils/runtime-provisioning-messages'
+import { targetScreenFor, targetScreenLeafName } from '../../../utils/target-screen'
 import { type BuildOption, BuildOptionsPopover } from '../../_features/[workspace]/build-options'
 import { useJwplcHmiTargetSupport } from '../../_features/[workspace]/editor/hmi/jwplc-hmi-target-panel'
 import { openOpenHmiStartScreen } from '../../_features/[workspace]/editor/hmi/open-hmi-tab'
@@ -107,8 +111,10 @@ export const DefaultWorkspaceActivityBar = ({ zoom }: DefaultWorkspaceActivityBa
   const simulator = useSimulator()
   const debuggerPort = useDebugger()
   const device = useDevice()
+  const runtimeProvisioning = useRuntimeProvisioning()
   const projectPort = useProject()
   const capabilities = useCapabilities()
+  const packages = usePackages()
   const debugSession = useDebugSession()
   useDebugPolling({ debugTreesRef: debugSession.debugTreesRef })
 
@@ -120,7 +126,6 @@ export const DefaultWorkspaceActivityBar = ({ zoom }: DefaultWorkspaceActivityBa
   const connectionStatus = useOpenPLCStore((state) => state.runtimeConnection.connectionStatus)
   const plcStatus = useOpenPLCStore((state): RuntimeConnection['plcStatus'] => state.runtimeConnection.plcStatus)
   const switchPosition = useOpenPLCStore((state) => state.runtimeConnection.switchPosition)
-  const jwtToken = useOpenPLCStore((state) => state.runtimeConnection.jwtToken)
   const isDebuggerVisible = useOpenPLCStore((state) => state.workspace.isDebuggerVisible)
   const canEdit = useOpenPLCStore((state) => state.workspace.canEdit)
 
@@ -259,6 +264,8 @@ export const DefaultWorkspaceActivityBar = ({ zoom }: DefaultWorkspaceActivityBa
             boardName: state.deviceDefinitions.configuration.deviceBoard,
             target: state.runtimeConnection.selectedDevice,
             vplcProvidesVendorBoards: capabilities.hasOrchestratorDevices,
+            packageScreen: targetScreenLeafName(targetScreenFor(capabilities)),
+            targetLoadStatus: packages?.getTargetLoadState().status,
           }),
         )
         if (gate.kind === 'refuse') {
@@ -420,7 +427,7 @@ export const DefaultWorkspaceActivityBar = ({ zoom }: DefaultWorkspaceActivityBa
             includeHmi: overrides?.includeHmi,
             isSimulator: isSimulatorBoard,
             runtimeIpAddress: deviceDefinitions.configuration.runtimeIpAddress || null,
-            runtimeJwtToken: jwtToken || null,
+            runtimeJwtToken: store.getState().runtimeConnection.jwtToken || null,
             communicationPort: deviceDefinitions.configuration.communicationPort || undefined,
             vendorScreenData: deviceDefinitions.configuration.vendorScreenData,
           },
@@ -520,10 +527,10 @@ export const DefaultWorkspaceActivityBar = ({ zoom }: DefaultWorkspaceActivityBa
       executeSave,
       refusedForVariablesText,
       canEdit,
-      jwtToken,
       runtime,
       requestConsoleFollow,
       store,
+      packages,
     ],
   )
 
@@ -567,6 +574,47 @@ export const DefaultWorkspaceActivityBar = ({ zoom }: DefaultWorkspaceActivityBa
     })
     pendingHmiUploadRef.current = unsubscribe
   }
+
+  const runtimeTargetSelected = useOpenPLCStore((state) =>
+    isRuntimeTargetSelected(state, capabilities.hasOrchestratorDevices),
+  )
+  const uploadConnectPendingRef = useRef(false)
+  const handleUpload = useCallback(
+    async (cleanBuild: boolean, includeHmi?: boolean): Promise<void> => {
+      const state = store.getState()
+      const { deviceBoard, runtimeIpAddress } = state.deviceDefinitions.configuration
+      const uploadsOverRuntime = !resolveTargetCapabilities(
+        state.deviceAvailableOptions.availableBoards.get(deviceBoard),
+      ).directUsbUpload
+      if (!uploadsOverRuntime || state.runtimeConnection.connectionStatus === 'connected') {
+        await handleBuildRef.current({ compileOnly: false, cleanBuild, includeHmi })
+        return
+      }
+      if (uploadConnectPendingRef.current) return
+      uploadConnectPendingRef.current = true
+      try {
+        const outcome = await connectRuntimeAndWait(store, { runtime, device, runtimeProvisioning })
+        if (outcome === 'cancelled') addLog({ level: 'info', message: 'Upload cancelled.' })
+        if (outcome === 'provisioning-flow') {
+          addLog({
+            level: 'info',
+            message: provisioningMessage('upload-request-ended', { host: runtimeIpAddress || undefined }).body,
+          })
+        }
+        if (outcome !== 'connected') return
+        const account = await refreshRuntimeAccount(store, runtime)
+        const refusal = engineeringActionRefusal(account?.role, 'upload')
+        if (refusal !== null) {
+          addLog({ level: 'error', message: `${refusal}.` })
+          return
+        }
+        await handleBuildRef.current({ compileOnly: false, cleanBuild, includeHmi })
+      } finally {
+        uploadConnectPendingRef.current = false
+      }
+    },
+    [store, runtime, device, runtimeProvisioning, addLog],
+  )
 
   useEffect(() => {
     return onDeviceFlashRequest(() => {
@@ -913,6 +961,8 @@ export const DefaultWorkspaceActivityBar = ({ zoom }: DefaultWorkspaceActivityBa
               boardName: boardTarget,
               target: state.runtimeConnection.selectedDevice,
               vplcProvidesVendorBoards: capabilities.hasOrchestratorDevices,
+              packageScreen: targetScreenLeafName(targetScreenFor(capabilities)),
+              targetLoadStatus: packages?.getTargetLoadState().status,
             }),
           )
           if (gate.kind === 'refuse') {
@@ -1188,7 +1238,7 @@ export const DefaultWorkspaceActivityBar = ({ zoom }: DefaultWorkspaceActivityBa
             uploadAvailable={(() => {
               const caps = resolveTargetCapabilities(currentBoardInfo)
               if (caps.directUsbUpload) return true
-              return connectionStatus === 'connected' && uploadRefusal === null
+              return (connectionStatus === 'connected' || runtimeTargetSelected) && uploadRefusal === null
             })()}
             uploadDisabledReason={uploadRefusal ?? 'must be connected to the device to upload'}
             hmiUploadDisabledReason={offerHmiUpload ? '' : null}
@@ -1204,13 +1254,13 @@ export const DefaultWorkspaceActivityBar = ({ zoom }: DefaultWorkspaceActivityBa
                   void handleBuild({ compileOnly: true, cleanBuild: false })
                   break
                 case 'build-upload':
-                  void handleBuild({ compileOnly: false, cleanBuild: false, includeHmi })
+                  void handleUpload(false, includeHmi)
                   break
                 case 'build-upload-hmi':
                   handleBuildWithHmi()
                   break
                 case 'clean-upload':
-                  void handleBuild({ compileOnly: false, cleanBuild: true, includeHmi })
+                  void handleUpload(true, includeHmi)
                   break
               }
             }}

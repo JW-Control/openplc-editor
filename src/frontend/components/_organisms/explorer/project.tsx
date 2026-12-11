@@ -4,9 +4,11 @@ import { useEffect, useState } from 'react'
 
 import { projectCapabilities } from '../../../../middleware/shared/ports/types'
 import { useCapabilities, useProject } from '../../../../middleware/shared/providers'
+import { canHostModbusMaster } from '../../../../middleware/shared/utils/modbus-master-profile'
 import { FolderIcon } from '../../../assets/icons/interface/Folder'
 import { HmiScreenIcon } from '../../../assets/icons/project/HmiScreen'
 import { useIsEditingLocked } from '../../../hooks/use-editing-lock'
+import { useModbusMasterProfile } from '../../../hooks/use-modbus-master-profile'
 import { useTargetCapabilities } from '../../../hooks/use-target-capabilities'
 import { useOpenPLCStore, useOpenPLCStoreApi } from '../../../store'
 import type { TabsProps } from '../../../store/slices/tabs'
@@ -18,6 +20,7 @@ import {
 } from '../../../store/slices/tabs/utils'
 import { isUserManagementCapableRuntime } from '../../../utils/device'
 import { isNativeScreenAvailable } from '../../../utils/native-screens'
+import { targetScreenFor } from '../../../utils/target-screen'
 import { useToast } from '../../_features/[app]/toast/use-toast'
 import { CreatePLCElement } from '../../_features/[workspace]/create-element'
 import { openHmiDesignerTab } from '../../_features/[workspace]/editor/hmi-designer'
@@ -52,6 +55,7 @@ function validateProjectName(value: string): string | null {
 const Project = () => {
   const capabilities = useCapabilities()
   const store = useOpenPLCStoreApi()
+  const targetScreen = targetScreenFor(capabilities)
   const projectPort = useProject()
   const { toast } = useToast()
   const {
@@ -90,13 +94,9 @@ const Project = () => {
   // affordances that don't apply to a `.stlib` build.
   const projectCaps = projectCapabilities({ type: projectType })
 
-  // Remote devices are also gated on the TARGET, not just the project type:
-  // a board that hosts neither Modbus remote I/O nor EtherCAT cannot drive
-  // them at all (the v3 build ships a single `program.st` and no remote-I/O
-  // config), and the variable-location dropdown already hides their points
-  // behind this exact predicate.
   const targetCaps = useTargetCapabilities()
-  const canHostRemoteIo = targetCaps.modbusTcpRemote || targetCaps.ethercat
+  const masterProfile = useModbusMasterProfile()
+  const canHostRemoteIo = canHostModbusMaster(masterProfile) || targetCaps.ethercat
 
   // Get VPP vendor screens from the currently selected board
   const deviceBoard = useOpenPLCStore((s) => s.deviceDefinitions.configuration.deviceBoard)
@@ -436,7 +436,7 @@ const Project = () => {
           {/* Project Device tree branch — hidden for libraries. */}
           {projectCaps.hasDevices && (
             <ProjectTreeBranch branchTarget='device'>
-              {capabilities.hasLocalSerialPorts && (
+              {(targetScreen === 'board-settings' || targetScreen === 'target-settings') && (
                 <ProjectTreeLeaf
                   key='Configuration'
                   leafLang='devConfig'
@@ -451,7 +451,7 @@ const Project = () => {
                   }
                 />
               )}
-              {capabilities.hasOrchestratorDevices && (
+              {targetScreen === 'edge-devices' && (
                 <ProjectTreeLeaf
                   leafLang='devOrchestrators'
                   leafType='device'
