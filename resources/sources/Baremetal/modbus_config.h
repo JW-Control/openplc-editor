@@ -118,4 +118,11 @@ it must reach a TU through exactly one path: this header.
 #  define MBSERIAL_IFACE JWPLC_RS485
 #endif
 
+// JWPLC Basic: the RS-485 port belongs to the HAL's RTU engine (Backplane), so
+// the Modbus master hands its RTU requests to the HAL (hardwareMbRtu* hooks)
+// instead of driving a UART itself. See modbus_master_rtu.h.
+#if defined(JWPLC_BASIC) && !defined(MB_MASTER_RTU_EXTERNAL)
+#  define MB_MASTER_RTU_EXTERNAL 1
+#endif
+
 #endif

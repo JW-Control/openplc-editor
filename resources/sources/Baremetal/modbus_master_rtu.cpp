@@ -5,6 +5,157 @@
 
 #if MB_MASTER_ENABLED && MB_MASTER_RTU_ENABLED
 
+#if defined(MB_MASTER_RTU_EXTERNAL) && MB_MASTER_RTU_EXTERNAL
+
+// JWPLC Edition: the HAL carries every request (see modbus_master_rtu.h).
+
+namespace {
+
+/** Progress of a bus through one request, as the master sees it. */
+enum ExtState : uint8_t
+{
+    /** The board does not serve the bus: it never polls. */
+    EXT_OFF,
+    /** Nothing taken. */
+    EXT_IDLE,
+    /** A request is built and waits until the HAL takes it. */
+    EXT_PENDING,
+    /** The HAL holds the request. */
+    EXT_HELD
+};
+
+struct ExtBus
+{
+    uint8_t state;
+    bool begun;
+    uint16_t pdu_len;
+    /** When the request was built, to time out one the HAL never takes. */
+    uint32_t since_ms;
+    mb_master_request_t req;
+    uint8_t pdu[MB_MASTER_PDU_MAX];
+};
+
+ExtBus g_ext[MB_MASTER_BUS_COUNT];
+
+/** The request of bus `b` failed or was dropped: one failed poll, and the bus is idle again. */
+void ext_failed(uint16_t b)
+{
+    g_ext[b].state = EXT_IDLE;
+    mb_master_fail(&g_ext[b].req);
+}
+
+void ext_service(uint16_t b)
+{
+    ExtBus &bus = g_ext[b];
+    const uint32_t timeout = MB_MASTER_BUSES[b].timeout_ms;
+
+    if (bus.state == EXT_IDLE)
+    {
+        bus.pdu_len = mb_master_next_request(MB_MASTER_RTU, b, (uint32_t)millis(), &bus.req, bus.pdu);
+        if (bus.pdu_len == 0)
+            return;
+        if (mb_master_response_pdu_len(&bus.req) == 0)
+        {
+            mb_master_fail(&bus.req);
+            return;
+        }
+        bus.since_ms = (uint32_t)millis();
+        bus.state = EXT_PENDING;
+    }
+
+    if (bus.state == EXT_PENDING)
+    {
+        if (hardwareMbRtuSubmit(bus.req.unit, bus.pdu, bus.pdu_len, timeout))
+            bus.state = EXT_HELD;
+        else if ((uint32_t)((uint32_t)millis() - bus.since_ms) >= timeout)
+            ext_failed(b);
+        return;
+    }
+
+    if (bus.state == EXT_HELD)
+    {
+        const int16_t result = hardwareMbRtuResult(bus.pdu, (uint16_t)sizeof(bus.pdu));
+        if (result == 0)
+            return;
+        bus.state = EXT_IDLE;
+        if (result < 0)
+            mb_master_fail(&bus.req);
+        else
+            mb_master_accept(&bus.req, bus.pdu, (uint16_t)result);
+    }
+}
+
+}
+
+extern "C" {
+bool __attribute__((weak)) hardwareMbRtuBegin(const mb_master_bus_t *)
+{
+    return false;
+}
+
+bool __attribute__((weak)) hardwareMbRtuSubmit(uint8_t, const uint8_t *, uint16_t, uint32_t)
+{
+    return false;
+}
+
+int16_t __attribute__((weak)) hardwareMbRtuResult(uint8_t *, uint16_t)
+{
+    return -1;
+}
+
+void __attribute__((weak)) hardwareMbRtuCancel(void)
+{
+}
+}
+
+void mb_master_rtu_start(void)
+{
+    bool served = false;
+    for (uint16_t b = 0; b < MB_MASTER_BUS_COUNT; b++)
+    {
+        ExtBus &bus = g_ext[b];
+        if (!bus.begun)
+        {
+            bus.begun = true;
+            // One request in flight on the board: a second bus is never served.
+            bus.state = (!served && hardwareMbRtuBegin(&MB_MASTER_BUSES[b])) ? EXT_IDLE : EXT_OFF;
+        }
+        if (bus.state == EXT_OFF)
+        {
+            mb_master_link_down(MB_MASTER_RTU, b);
+            continue;
+        }
+        served = true;
+        if (bus.state == EXT_HELD)
+            hardwareMbRtuCancel();
+        bus.state = EXT_IDLE;
+    }
+}
+
+void mb_master_rtu_stop(void)
+{
+    for (uint16_t b = 0; b < MB_MASTER_BUS_COUNT; b++)
+    {
+        ExtBus &bus = g_ext[b];
+        if (bus.state == EXT_OFF || !bus.begun)
+            continue;
+        if (bus.state == EXT_HELD)
+            hardwareMbRtuCancel();
+        bus.state = EXT_IDLE;
+    }
+}
+
+void mb_master_rtu_service(void)
+{
+    for (uint16_t b = 0; b < MB_MASTER_BUS_COUNT; b++)
+    {
+        if (g_ext[b].state != EXT_OFF)
+            ext_service(b);
+    }
+}
+
+#else
+
 #include "modbus_crc.h"
 #include "modbus_master_util.h"
 #include "modbus_rs485.h"
@@ -528,5 +679,7 @@ void mb_master_rtu_service(void)
             service(b);
     }
 }
+
+#endif
 
 #endif

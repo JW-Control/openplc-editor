@@ -366,15 +366,10 @@ describe('resolveModbusMasterProfile on the JWPLC Basic (JWPLC Edition)', () => 
     vpp: vpp(BOARD_SCREENS),
   })
 
-  it('offers TCP only: Serial carries the debugger and Serial2 the Backplane RTU master', () => {
+  it('offers TCP and RTU on Serial2 (the HAL carries the RTU requests); Serial stays the debugger', () => {
     const profile = resolveBoardModbusMasterProfile(JWPLC)
-    expect(profile.transports).toEqual(['tcp'])
-    expect(profile.rtuPorts).toEqual({ source: 'board', ports: [] })
+    expect(profile.transports).toEqual(['tcp', 'rtu'])
+    expect(profile.rtuPorts).toEqual({ source: 'board', ports: ['Serial2'] })
     expect(profile.socketBudget).toBe(3)
-  })
-
-  it('keeps Serial2 for RTU on a board that is not the JWPLC Basic', () => {
-    const other = { ...JWPLC, platform: 'esp32:esp32:esp32' }
-    expect(resolveBoardModbusMasterProfile(other).rtuPorts).toEqual({ source: 'board', ports: ['Serial2'] })
   })
 })

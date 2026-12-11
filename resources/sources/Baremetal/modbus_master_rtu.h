@@ -24,6 +24,26 @@ void mb_master_rtu_stop(void);
  *  validate it and time it out. */
 void mb_master_rtu_service(void);
 
+#if defined(MB_MASTER_RTU_EXTERNAL) && MB_MASTER_RTU_EXTERNAL
+/*
+ * JWPLC Edition: external RTU engine. The board's HAL owns the UART and sends
+ * each request on its own bus schedule, between its other masters' turns; the
+ * master above still chooses, splits, validates and commits every request.
+ * One bus at most is served (one request in flight); the others never poll.
+ * Weak defaults serve no bus, so a HAL without these hooks still links.
+ */
+extern "C" {
+/** Whether the board serves `bus` (its UART and line settings); called once per bus, on the first RUN. */
+bool hardwareMbRtuBegin(const mb_master_bus_t *bus);
+/** Take one request: slave id and PDU (copied). False while the previous one is still held. */
+bool hardwareMbRtuSubmit(uint8_t unit, const uint8_t *pdu, uint16_t len, uint32_t timeout_ms);
+/** Result of the request taken: 0 still in progress, >0 response PDU length written to `pdu`, <0 failed. */
+int16_t hardwareMbRtuResult(uint8_t *pdu, uint16_t cap);
+/** Drop the request taken; one already on the line finishes and its result is discarded. */
+void hardwareMbRtuCancel(void);
+}
+#endif
+
 #endif
 
 #endif
