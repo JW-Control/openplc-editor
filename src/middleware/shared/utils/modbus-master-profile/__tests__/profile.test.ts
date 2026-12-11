@@ -355,3 +355,26 @@ describe('endpointKey', () => {
     expect(endpointKey(config, profileOf(RUNTIME_V4))).toBe('127.0.0.1:502')
   })
 })
+
+describe('resolveModbusMasterProfile on the JWPLC Basic (JWPLC Edition)', () => {
+  const JWPLC = baremetal({
+    platform: 'jwplc_local:esp32:jwplcbasic',
+    core: 'jwplc_local:esp32',
+    serialPorts: ['Serial', 'Serial2'],
+    defaultSerial: 'Serial',
+    capabilities: { modbusTcpMaster: true, networkSockets: 3 },
+    vpp: vpp(BOARD_SCREENS),
+  })
+
+  it('offers TCP only: Serial carries the debugger and Serial2 the Backplane RTU master', () => {
+    const profile = resolveBoardModbusMasterProfile(JWPLC)
+    expect(profile.transports).toEqual(['tcp'])
+    expect(profile.rtuPorts).toEqual({ source: 'board', ports: [] })
+    expect(profile.socketBudget).toBe(3)
+  })
+
+  it('keeps Serial2 for RTU on a board that is not the JWPLC Basic', () => {
+    const other = { ...JWPLC, platform: 'esp32:esp32:esp32' }
+    expect(resolveBoardModbusMasterProfile(other).rtuPorts).toEqual({ source: 'board', ports: ['Serial2'] })
+  })
+})

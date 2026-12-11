@@ -46,6 +46,8 @@ without a Modbus server impossible.
 #define BM_NET_CONNECT_CLIENT 0
 #define BM_NET_CONNECT_LWIP   1
 #define BM_NET_CONNECT_MBED   2
+// JWPLC Basic: cooperative connect, send and close of JWPLC_Ethernet (W5500 on the shared SPI bus).
+#define BM_NET_CONNECT_JWPLC  3
 
 // ---------------------------------------------------------------------------
 // Adapter selection: the only board-conditional block in the network layer.
@@ -57,6 +59,9 @@ without a Modbus server impossible.
     #include <JWPLC_Ethernet.h>
     typedef EthernetServer bm_server_impl_t;
     typedef EthernetClient bm_client_impl_t;
+    #define BM_NET_CONNECT BM_NET_CONNECT_JWPLC
+    // Largest Modbus TCP ADU (MBAP 7 + PDU 253): the Connection keeps its own copy while the W5500 sends it.
+    #define BM_NET_JWPLC_TX_MAX 260
 
 #elif defined(BOARD_LOGO8)
     // Energia lwIP <Ethernet.h>, deliberately without <SPI.h>: there is no SPI
@@ -339,7 +344,8 @@ enum SendResult : uint8_t
 /** One outbound TCP connection, the Modbus master's slot for one endpoint.
  *
  *  Never blocks past the connect timeout: on the ESP32 and mbed cores the
- *  connect is native and non-blocking and poll() advances it; elsewhere the
+ *  connect is native and non-blocking and poll() advances it (on the JWPLC
+ *  Basic, JWPLC_Ethernet's cooperative engine does the same); elsewhere the
  *  library's connect runs inside start() with its timeout set to
  *  `timeout_ms`. A failed, timed-out or closed connection gives its socket
  *  back at once, without the library's graceful wait where it has a form that
@@ -386,6 +392,9 @@ private:
     TCPSocket     socket_;
     SocketAddress peer_;
     bool          open_;
+#elif BM_NET_CONNECT == BM_NET_CONNECT_JWPLC
+    bm_client_impl_t client_;
+    uint8_t          tx_[BM_NET_JWPLC_TX_MAX];
 #else
     bm_client_impl_t client_;
 #endif

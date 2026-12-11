@@ -1,7 +1,11 @@
 import type { BoardInfo } from '../../ports/types'
 import { debuggerUart } from '../board-hardware/default-serial'
 import { BOARD_NETWORK_SCREEN, BOARD_SERIAL_SCREEN, findBoardScreen } from '../board-screens'
+import { isJwplcBasicBoard } from '../jwplc/online-access'
 import { resolveTargetCapabilities, type TargetCapabilities } from '../target-capabilities'
+
+/** JWPLC Basic UART of the RS-485 port, where the Backplane's Modbus RTU master runs. */
+export const JWPLC_BACKPLANE_UART = 'Serial2'
 
 export type ModbusMasterTransport = 'tcp' | 'rtu'
 
@@ -27,10 +31,19 @@ export interface ModbusMasterProfile {
 /** A board as the profile takes it; it reads `compiler`, `serialPorts`, `defaultSerial` and the VPP screens. */
 export type ModbusMasterBoardInfoLike = Partial<BoardInfo>
 
-/** The board's UARTs without the debugger's, in manifest order. */
+/**
+ * JWPLC Edition: UARTs a board's own firmware already masters. On the JWPLC Basic, Serial2 (RS-485) carries
+ * the Backplane's Modbus RTU master, so the upstream RTU master is not offered there.
+ */
+function boardMasteredUarts(board: ModbusMasterBoardInfoLike): string[] {
+  return isJwplcBasicBoard(board) ? [JWPLC_BACKPLANE_UART] : []
+}
+
+/** The board's UARTs without the debugger's and those the board's firmware masters, in manifest order. */
 function spareUarts(board: ModbusMasterBoardInfoLike): string[] {
   const debuggerPort = debuggerUart(board)
-  return (board.serialPorts ?? []).filter((port) => port !== debuggerPort)
+  const mastered = boardMasteredUarts(board)
+  return (board.serialPorts ?? []).filter((port) => port !== debuggerPort && !mastered.includes(port))
 }
 
 /** Profile of a baremetal board: TCP when the manifest raises it, RTU on a spare UART. */

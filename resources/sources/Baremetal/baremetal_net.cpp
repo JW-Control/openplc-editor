@@ -14,7 +14,7 @@ unrecognised target is a hard #error rather than a fallback.
 
 #include "opcua_log.h"
 
-#if BM_NET_MASTER_SLOTS > 0 && defined(BOARD_ESP32) && defined(MBTCP_ETHERNET)
+#if BM_NET_MASTER_SLOTS > 0 && defined(BOARD_ESP32) && defined(MBTCP_ETHERNET) && !defined(MBETH_JWPLC)
     #include <ETH.h>
 #endif
 
@@ -426,7 +426,10 @@ void close_all()
 #if BM_NET_MASTER_SLOTS > 0
 bool link_up()
 {
-#if defined(BOARD_LOGO8)
+#if defined(MBETH_JWPLC)
+    // Cached by JWPLC_Ethernet's runtime (link, DHCP or static IP): no SPI access here.
+    return JWPLC_Ethernet.isReady();
+#elif defined(BOARD_LOGO8)
     return true;
 #elif defined(BOARD_ESP32) && defined(MBTCP_ETHERNET)
     return ETH.linkUp() && ETH.localIP() != IPAddress((uint32_t)0);
@@ -679,6 +682,126 @@ void Connection::close()
         socket_.close();
         open_ = false;
     }
+    status_ = BM_CONN_CLOSED;
+}
+
+}
+
+#elif BM_NET_MASTER_SLOTS > 0 && BM_NET_CONNECT == BM_NET_CONNECT_JWPLC
+
+// JWPLC Basic: the W5500 through JWPLC_Ethernet's cooperative engine. Connect, send and
+// close never wait inside the scan; a busy SPI bus means "later", never "lost".
+namespace bm_net {
+
+namespace {
+
+/** W5500 Sn_SR ESTABLISHED (datasheet), as jwplcProbeSocketStatus() reads it. */
+const uint8_t JW_SN_ESTABLISHED = 0x17;
+
+}
+
+Connection::Connection()
+    : status_(BM_CONN_CLOSED), started_ms_(0), timeout_ms_(0)
+{
+}
+
+bool Connection::start(const uint8_t ip[4], uint16_t port, uint32_t timeout_ms)
+{
+    close();
+    started_ms_ = millis();
+    timeout_ms_ = timeout_ms;
+    // Also bounds the engine's own waits (TX space, SEND_OK, close).
+    client_.setConnectionTimeout((uint16_t)(timeout_ms > 0xFFFFu ? 0xFFFFu : timeout_ms));
+    const int state = client_.beginConnectAsync(IPAddress(ip[0], ip[1], ip[2], ip[3]), port);
+    if (state < 0)
+    {
+        fail();
+        return false;
+    }
+    status_ = state > 0 ? BM_CONN_CONNECTED : BM_CONN_PENDING;
+    return true;
+}
+
+void Connection::advance()
+{
+    const int state = client_.pollConnectAsync();
+    if (state > 0)
+    {
+        status_ = BM_CONN_CONNECTED;
+        return;
+    }
+    if (state < 0 || (uint32_t)(millis() - started_ms_) >= timeout_ms_)
+        fail();
+}
+
+int Connection::read(uint8_t* buf, size_t cap)
+{
+    if (status_ != BM_CONN_CONNECTED)
+        return -1;
+    // Consume the SEND_OK of the last request so the next write can start.
+    if (client_.writeAsyncInProgress() && client_.pollWriteAsync() < 0)
+    {
+        fail();
+        return -1;
+    }
+    const int available = client_.available();
+    if (available > 0)
+    {
+        const size_t take = (size_t)available < cap ? (size_t)available : cap;
+        if (take == 0)
+            return 0;
+        const int got = client_.read(buf, take);
+        return got > 0 ? got : 0;
+    }
+    uint8_t sr = 0;
+    const jwplc_w5500_candidate::StatusReadOutcome outcome = client_.jwplcProbeSocketStatus(sr);
+    if (outcome == jwplc_w5500_candidate::StatusReadOutcome::BusBusy)
+        return 0;
+    if (outcome != jwplc_w5500_candidate::StatusReadOutcome::Read || sr != JW_SN_ESTABLISHED)
+    {
+        // Peer closed (CLOSE_WAIT with nothing left to read), reset or socket recycled.
+        fail();
+        return -1;
+    }
+    return 0;
+}
+
+SendResult Connection::send(const uint8_t* buf, size_t len)
+{
+    if (status_ != BM_CONN_CONNECTED)
+        return BM_SEND_LOST;
+    if (len > sizeof(tx_))
+    {
+        fail();
+        return BM_SEND_LOST;
+    }
+    if (client_.writeAsyncInProgress())
+    {
+        const int previous = client_.pollWriteAsync();
+        if (previous == 0)
+            return BM_SEND_NO_ROOM;
+        if (previous < 0)
+        {
+            fail();
+            return BM_SEND_LOST;
+        }
+    }
+    // The engine waits for TX space and for the bus by itself, so the frame lives in tx_ until SEND.
+    memcpy(tx_, buf, len);
+    if (client_.beginWriteAsync(tx_, len) < 0)
+    {
+        fail();
+        return BM_SEND_LOST;
+    }
+    return BM_SEND_OK;
+}
+
+void Connection::close()
+{
+    if (status_ == BM_CONN_PENDING)
+        client_.cancelConnectAsync();
+    else if (status_ == BM_CONN_CONNECTED)
+        client_.cancelStopAsync();  // closes the socket at once, no FIN wait
     status_ = BM_CONN_CLOSED;
 }
 
