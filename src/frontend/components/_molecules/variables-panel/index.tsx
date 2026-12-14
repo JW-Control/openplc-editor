@@ -406,7 +406,7 @@ const VariablesPanel = ({
     if (!hasTree) return null
 
     return (
-      <div ref={attachScrollElement} className='flex h-full flex-col overflow-auto whitespace-nowrap'>
+      <div ref={attachScrollElement} className='flex h-full flex-col overflow-auto whitespace-nowrap pr-2'>
         <div style={{ height: paddingTop, flexShrink: 0 }} />
         {treeRows.slice(start, end).map(({ rowKey, node, level, isExpanded }) => (
           <TreeNode
@@ -432,7 +432,7 @@ const VariablesPanel = ({
     if (!variables || variables.length === 0) return null
 
     return (
-      <div ref={attachScrollElement} className='flex h-full flex-col overflow-auto whitespace-nowrap'>
+      <div ref={attachScrollElement} className='flex h-full flex-col overflow-auto whitespace-nowrap pr-2'>
         <div style={{ height: flatWindow.paddingTop, flexShrink: 0 }} />
         {variables.slice(flatWindow.start, flatWindow.end).map((variable) => {
           const isForced = isForcedPredicate(variable.compositeKey)

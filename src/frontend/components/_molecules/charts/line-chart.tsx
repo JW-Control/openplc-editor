@@ -67,13 +67,14 @@ const LineChart = ({ data, isBool = false, range, now, startTime, label }: LineC
         axisTicks: { show: false },
       },
       yaxis: {
-        min: isBool ? -0.2 : undefined,
-        max: isBool ? 1.2 : undefined,
+        // BOOL: ticks at exactly 0, 0.5 and 1, so FALSE and TRUE sit on grid lines and get their labels.
+        min: isBool ? 0 : undefined,
+        max: isBool ? 1 : undefined,
         tickAmount: isBool ? 2 : undefined,
         labels: {
           show: true,
           style: { colors: '#9ca3af', fontSize: '10px' },
-          formatter: isBool ? (val: number) => (val === 0 ? 'FALSE' : val === 1 ? 'TRUE' : '') : undefined,
+          formatter: isBool ? (val: number) => (val <= 0 ? 'FALSE' : val >= 1 ? 'TRUE' : '') : undefined,
         },
       },
       grid: {
