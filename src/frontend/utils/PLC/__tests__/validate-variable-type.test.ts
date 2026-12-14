@@ -17,6 +17,21 @@ describe('validateVariableType', () => {
     expect(validateVariableType('INT', 'BOOL').isValid).toBe(false)
   })
 
+  it('matches an array variable against a library inline-array pin by element type', () => {
+    expect(validateVariableType('ARRAY[0..124] OF WORD', '__INLINE_ARRAY_WORD').isValid).toBe(true)
+    expect(validateVariableType('array[0..9] of word', '__INLINE_ARRAY_WORD').isValid).toBe(true)
+    expect(validateVariableType('ARRAY[0..124] OF INT', '__INLINE_ARRAY_WORD').isValid).toBe(false)
+    expect(validateVariableType('WORD', '__INLINE_ARRAY_WORD').isValid).toBe(false)
+    expect(validateVariableType('ARRAY[0..3] OF WORD', 'WORD').isValid).toBe(false)
+  })
+
+  it('matches two array types on element type and bounds', () => {
+    expect(validateVariableType('ARRAY[0..3] OF INT', 'ARRAY [0..3] OF INT').isValid).toBe(true)
+    expect(validateVariableType('ARRAY[1..2, 0..3] OF REAL', 'ARRAY[1..2,0..3] OF REAL').isValid).toBe(true)
+    expect(validateVariableType('ARRAY[0..4] OF INT', 'ARRAY[0..3] OF INT').isValid).toBe(false)
+    expect(validateVariableType('ARRAY[0..3] OF BOOL', 'ARRAY[0..3] OF INT').isValid).toBe(false)
+  })
+
   it('resolves leaf generics (ANY_INT, ANY_BIT, ANY_REAL) to their base type set', () => {
     expect(validateVariableType('INT', 'ANY_INT').isValid).toBe(true)
     expect(validateVariableType('LREAL', 'ANY_REAL').isValid).toBe(true)

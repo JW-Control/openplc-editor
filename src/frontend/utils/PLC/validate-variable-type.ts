@@ -77,6 +77,28 @@ const isAddressPointerPair = (a: string, b: string): boolean => {
   return (isPointer(a) && isAddressWord(b)) || (isAddressWord(a) && isPointer(b))
 }
 
+/**
+ * Shape of an array type name, upper-cased: `ARRAY[0..3] OF INT` gives bounds
+ * and element; a library pin's `__INLINE_ARRAY_INT` (how STruC++ names an
+ * inline array in a `.stlib` manifest) gives the element only.
+ */
+const INLINE_ARRAY_PREFIX = '__INLINE_ARRAY_'
+const ARRAY_TYPE = /^ARRAY\s*\[([^\]]+)\]\s*OF\s+(\S.*)$/
+const arrayShape = (upperType: string): { element: string; bounds?: string } | undefined => {
+  if (upperType.startsWith(INLINE_ARRAY_PREFIX)) return { element: upperType.slice(INLINE_ARRAY_PREFIX.length) }
+  const match = ARRAY_TYPE.exec(upperType)
+  return match ? { element: match[2].trim(), bounds: match[1].replace(/\s+/g, '') } : undefined
+}
+
+/** Two array types match on their element type, and on their bounds when both name them. */
+const arraysMatch = (a: string, b: string): boolean | undefined => {
+  const left = arrayShape(a)
+  const right = arrayShape(b)
+  if (!left || !right) return undefined
+  if (left.element !== right.element) return false
+  return left.bounds === undefined || right.bounds === undefined || left.bounds === right.bounds
+}
+
 export const validateVariableType = (
   selectedType: string,
   expectedType: string,
@@ -106,6 +128,14 @@ export const validateVariableType = (
     return {
       isValid: validTypes.includes(upperSelectedType),
       error: validTypes.includes(upperSelectedType) ? undefined : `Expected one of: ${validTypes.join(', ')}`,
+    }
+  }
+
+  const arrays = arraysMatch(upperSelectedType, upperExpectedType)
+  if (arrays !== undefined) {
+    return {
+      isValid: arrays,
+      error: arrays ? undefined : `Expected: ${upperExpectedType}, Got: ${upperSelectedType}`,
     }
   }
 
