@@ -533,6 +533,8 @@ type FormField = {
   defaultFromSlot?: boolean
   /** Values must be unique among populated slots of the backplane. */
   uniqueAcrossSlots?: boolean
+  /** JWPLC: the field is the Modbus RTU Slave ID the module answers or polls on the backplane bus. */
+  busUnitId?: boolean
   min?: number
   max?: number
   encoding?: unknown
@@ -590,6 +592,32 @@ function encodeModuleConfig(
   if (fields.length === 0) return null
 
   return encodeConfigBytes(fields, resolveFieldValues(fields, storedValues, slotNumber), totalBytes)
+}
+
+/** A config-screen field and the value the build uses for it: stored, else its default. */
+export interface ResolvedSlotField {
+  id: string
+  label: string
+  value: string | number | boolean | undefined
+  uniqueAcrossSlots: boolean
+  busUnitId: boolean
+}
+
+/** The fields of one slot's config screen with the values `encodeModuleConfig` encodes. */
+export function resolvedSlotFields(
+  configScreenDef: unknown,
+  storedValues: Record<string, string | number | boolean>,
+  slotNumber: number,
+): ResolvedSlotField[] {
+  const { fields } = collectConfigFormFields(configScreenDef)
+  const values = resolveFieldValues(fields, storedValues, slotNumber)
+  return fields.map((field) => ({
+    id: field.id,
+    label: field.label ?? field.id,
+    value: values[field.id],
+    uniqueAcrossSlots: field.uniqueAcrossSlots === true,
+    busUnitId: field.busUnitId === true,
+  }))
 }
 
 /**

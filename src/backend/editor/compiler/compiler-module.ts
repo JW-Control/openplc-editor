@@ -193,6 +193,7 @@ import {
   generateCBlocksHeader,
 } from '@root/backend/shared/utils/cpp/generateCBlocksHeader'
 import { migrateLegacyScreens } from '@root/backend/shared/utils/migrate-legacy-baremetal-modbus'
+import { backplaneBusDeviceIssues, readBackplaneBusLine } from '@root/backend/shared/utils/vpp/backplane-bus-devices'
 import { buildVppPluginFiles } from '@root/backend/shared/utils/vpp/build-vpp-plugin-files'
 import {
   buildModuleConfigEntries,
@@ -205,8 +206,9 @@ import { getErrorMessage } from '@root/frontend/utils/get-error-message'
 import { app as electronApp } from 'electron'
 import JSZip from 'jszip'
 
+import { backplaneBusIssueText } from '../../../main/modules/backplane-bus-messages'
 import type { VppScreenConfigInputs } from '../../../middleware/shared/ports/compiler-platform-port'
-import type { PersistentStorageSettings, PlatformOption } from '../../../middleware/shared/ports/types'
+import type { PersistentStorageSettings, PlatformOption, PLCRemoteDevice } from '../../../middleware/shared/ports/types'
 import { parseHmiBuildSources } from '../../../middleware/shared/utils/hmi/build-sources-schema'
 import { resolveJwplcHmiTarget } from '../../../middleware/shared/utils/hmi/jwplc-hmi-target'
 import { BoardInfoResolver } from '../../shared/hardware/board-info-resolver'
@@ -1784,18 +1786,21 @@ class CompilerModule {
    * safely (out of range, duplicated identities); the caller must stop
    * the build when it is non-empty.
    *
+   * `warnings` lists what the build may go on with (JWPLC: a remote device sharing a backplane Slave ID).
+   *
    * Returns no entries for non-modular / non-VPP boards. Never throws.
    */
   async buildVppArduinoModuleConfig(
     boardTarget: string,
     vendorScreenData: Record<string, unknown>,
     rtuSerialPort?: string,
-  ): Promise<{ entries: Array<{ slot: number; bytes: number[] }>; errors: string[] }> {
+    remoteDevices: readonly PLCRemoteDevice[] = [],
+  ): Promise<{ entries: Array<{ slot: number; bytes: number[] }>; errors: string[]; warnings: string[] }> {
     try {
       const match = new PackageManagerModule().findDeviceByBoardName(boardTarget)
 
       const rawModules = match?.device.moduleSystem?.modules
-      if (!match || !rawModules || rawModules.length === 0) return { entries: [], errors: [] }
+      if (!match || !rawModules || rawModules.length === 0) return { entries: [], errors: [], warnings: [] }
 
       const pkgPath = match.pkg.path
       const modules = await Promise.all(
@@ -1816,14 +1821,22 @@ class CompilerModule {
 
       const typedData = vendorScreenData as Parameters<typeof buildModuleConfigEntries>[0]
       const typedModules = modules as Parameters<typeof buildModuleConfigEntries>[1]
+      const busIssues = backplaneBusDeviceIssues({
+        vendorScreenData,
+        modules,
+        busLine: readBackplaneBusLine(Reflect.get(match.device.moduleSystem ?? {}, 'busLine')),
+        remoteDevices,
+      })
+      const warnings = busIssues.filter((issue) => issue.severity === 'warning').map(backplaneBusIssueText)
       const errors = [
         ...validateModuleConfigValues(typedData, typedModules),
         ...validateExclusiveSerialPorts(typedData, typedModules, rtuSerialPort),
+        ...busIssues.filter((issue) => issue.severity === 'error').map(backplaneBusIssueText),
       ]
-      if (errors.length > 0) return { entries: [], errors }
-      return { entries: buildModuleConfigEntries(typedData, typedModules), errors: [] }
+      if (errors.length > 0) return { entries: [], errors, warnings }
+      return { entries: buildModuleConfigEntries(typedData, typedModules), errors: [], warnings }
     } catch {
-      return { entries: [], errors: [] }
+      return { entries: [], errors: [], warnings: [] }
     }
   }
 
@@ -2681,11 +2694,19 @@ class CompilerModule {
         modbusServer?.enabled !== false && modbusServer?.transports?.includes('rtu')
           ? modbusServer.serialPort
           : undefined
-      const { entries: moduleConfigEntries, errors: moduleConfigErrors } = await this.buildVppArduinoModuleConfig(
+      const {
+        entries: moduleConfigEntries,
+        errors: moduleConfigErrors,
+        warnings: moduleConfigWarnings,
+      } = await this.buildVppArduinoModuleConfig(
         boardTarget,
         vendorScreenData ?? {},
         rtuSerialPort,
+        projectData.remoteDevices ?? [],
       )
+      for (const message of moduleConfigWarnings) {
+        _mainProcessPort.postMessage({ logLevel: 'warning', message })
+      }
       if (moduleConfigErrors.length > 0) {
         for (const message of moduleConfigErrors) {
           _mainProcessPort.postMessage({ logLevel: 'error', message })
